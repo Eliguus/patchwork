@@ -169,8 +169,12 @@ def solve(env: Environment, task: Task, agent: AgentConfig, seed: int, record) -
 
 
 def check_models(exp: Experiment) -> None:
-    """Fail unless every model server in the experiment is up and is the right one."""
-    for settings in {a.model for a in exp.agents if a.model.kind == "llama-server"}:
+    """Fail unless every model server that our own agent needs is up and is the right one.
+
+    Outside agents bring their own model, so nothing is assumed about them.
+    """
+    for settings in {a.model for a in exp.agents
+                     if a.kind == "builtin" and a.model.kind == "llama-server"}:
         LlamaServer(settings).verify()
 
 
