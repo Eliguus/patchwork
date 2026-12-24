@@ -308,7 +308,8 @@ def serve(a) -> None:
     if actual != m.weights_sha256:
         sys.exit(f"{weights} has checksum {actual}, the config expects {m.weights_sha256}")
     # The server's prompt cache may take 8 GB of ordinary RAM by default. Switch it off.
-    command = [str(Path(a.server).resolve()), "-m", str(weights), "-c", str(m.context_length * m.parallel_slots),
+    command = [str(Path(a.server).resolve()), "-m", str(weights),
+               "-c", str(m.context_length * m.parallel_slots),
                "-np", str(m.parallel_slots), "-ngl", "99", "--cache-ram", "0", "-ctxcp", "2",
                "--host", "127.0.0.1", "--port", m.url.rsplit(":", 1)[1], "--jinja"]
     print(" ".join(command), flush=True)
