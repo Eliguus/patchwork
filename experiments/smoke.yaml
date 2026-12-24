@@ -1,0 +1,12 @@
+# M0: feasibility runs on dev tasks. Model details are filled in after M0.
+name: m0-smoke
+tasks: experiments/tasks/dev.json
+repeats: 1
+order_seed: 0
+model:
+  kind: llama-server
+  name: Qwen3.5-4B-Q4_K_M
+  weights_sha256: 00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4
+  context_length: 16384
+agents:
+  - {name: none, factors: ""}

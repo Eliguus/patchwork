@@ -1,0 +1,19 @@
+# Read by the analysis code. Commit and tag it before the first run on the main tasks.
+# Anything not listed here is exploratory and must be labelled so.
+alpha: 0.05                 # two-sided
+bootstrap_draws: 10000      # percentile bootstrap over tasks
+seed: 20261224
+primary: resolved
+secondary: [tokens, seconds, steps]
+notes:
+  unit: The task. Repeats of a task are averaged before anything else.
+  p_values: Swap the on and off groups within a task. Holm correction over the four factors.
+  verdict: A change counts only if the adjusted p-value is below alpha and the interval excludes 0.
+  secondary_p_values: Also Holm-corrected over the four factors, but not across outcomes.
+  unresolved: Timeouts, crashes and every limit hit count as unresolved.
+  infrastructure: Rerun at most twice, only for failures of Docker, the model server or the harness.
+    A run that fails a third time counts as unresolved. The number of failures is reported.
+  aliasing: D = ABC, so main effects are mixed with three-way interactions, and AB with CD,
+    AC with BD, AD with BC.
+  best_configuration: For M4, switch on each factor whose estimated change in resolve rate is
+    positive. If that is none of them, use the one with the largest estimate. Fixed before M3.

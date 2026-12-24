@@ -23,3 +23,7 @@ dist/
 *.sqlite-wal
 *.sqlite-shm
 *.gguf
+
+# Generated
+/demo.html
+/report.html
