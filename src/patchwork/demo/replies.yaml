@@ -1,0 +1,41 @@
+# Hand-written replies, NOT model output. They show a solved task, a wrong fix, a rejected
+# edit and a step limit.
+clamp:
+  none: &clamp
+    - {content: "Look at the function.", calls: [{name: view_file, args: {path: numbers_util.py}}]}
+    - calls: [{name: edit_file, args: {path: numbers_util.py, old_text: "    if value > high:\n        return low", new_text: "    if value > high:\n        return high"}}]
+    - calls: [{name: submit}]
+  abcd: *clamp
+slug:
+  none:
+    - calls: [{name: edit_file, args: {path: text.py, old_text: 'title.lower().replace(" ", "-")', new_text: 'title.strip().lower().replace(" ", "-")'}}]
+    - {content: "This misses the repeated spaces.", calls: [{name: submit}]}
+  abcd:
+    - calls: [{name: find_symbol, args: {name: slugify}}]
+    - calls: [{name: edit_file, args: {path: text.py, old_text: 'title.lower().replace(" ", "-")', new_text: '"-".join(title.lower().split())'}}]
+    - calls: [{name: submit}]
+median:
+  none:
+    - calls: [{name: edit_file, args: {path: summary.py, old_text: "    return ordered[len(ordered) // 2]", new_text: "    middle = len(ordered) // 2\n    if len(ordered) % 2\n        return ordered[middle]\n    return (ordered[middle - 1] + ordered[middle]) / 2"}}]
+    - {content: "The missing colon goes unnoticed.", calls: [{name: submit}]}
+  abcd:
+    - calls: [{name: edit_file, args: {path: summary.py, old_text: "    return ordered[len(ordered) // 2]", new_text: "    middle = len(ordered) // 2\n    if len(ordered) % 2\n        return ordered[middle]\n    return (ordered[middle - 1] + ordered[middle]) / 2"}}]
+    - {content: "The edit guard caught the missing colon.", calls: [{name: edit_file, args: {path: summary.py, old_text: "    return ordered[len(ordered) // 2]", new_text: "    middle = len(ordered) // 2\n    if len(ordered) % 2:\n        return ordered[middle]\n    return (ordered[middle - 1] + ordered[middle]) / 2"}}]}
+    - calls: [{name: submit}]
+tags:
+  none: &tags
+    - calls: [{name: bash, args: {command: "grep -n tags *.py"}}]
+    - calls: [{name: edit_file, args: {path: tags.py, old_text: "def add_tag(tag, tags=[]):\n", new_text: "def add_tag(tag, tags=None):\n    tags = [] if tags is None else tags\n"}}]
+    - calls: [{name: submit}]
+  abcd: *tags
+version:
+  none: &version
+    - {content: "Thinking without a tool call."}
+    - calls: [{name: bash, args: {command: "ls"}}]
+    - calls: [{name: bash, args: {command: "ls"}}]
+    - calls: [{name: bash, args: {command: "ls"}}]
+    - calls: [{name: bash, args: {command: "ls"}}]
+    - calls: [{name: bash, args: {command: "ls"}}]
+    - calls: [{name: bash, args: {command: "ls"}}]
+    - calls: [{name: bash, args: {command: "ls"}}]
+  abcd: *version

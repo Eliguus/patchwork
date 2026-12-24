@@ -1,0 +1,105 @@
+# Five toy repositories, only for showing how the harness works.
+clamp:
+  issue: "clamp(5, 0, 3) returns 0 instead of 3. Values above the range should give the upper limit."
+  files:
+    numbers_util.py: |
+      def clamp(value, low, high):
+          if value < low:
+              return low
+          if value > high:
+              return low
+          return value
+  fixed:
+    numbers_util.py: |
+      def clamp(value, low, high):
+          if value < low:
+              return low
+          if value > high:
+              return high
+          return value
+  tests:
+    test_clamp.py: |
+      from numbers_util import clamp
+
+      def test_upper():
+          assert clamp(5, 0, 3) == 3
+
+slug:
+  issue: "slugify('  Hello   World ') should return 'hello-world', but repeated spaces give repeated dashes."
+  files:
+    text.py: |
+      def slugify(title):
+          return title.lower().replace(" ", "-")
+  fixed:
+    text.py: |
+      def slugify(title):
+          return "-".join(title.lower().split())
+  tests:
+    test_slug.py: |
+      from text import slugify
+
+      def test_spaces():
+          assert slugify("  Hello   World ") == "hello-world"
+
+median:
+  issue: "median([1, 2, 3, 4]) returns 3. For an even count it should be the mean of the middle two, 2.5."
+  files:
+    summary.py: |
+      def median(values):
+          ordered = sorted(values)
+          return ordered[len(ordered) // 2]
+  fixed:
+    summary.py: |
+      def median(values):
+          ordered = sorted(values)
+          middle = len(ordered) // 2
+          if len(ordered) % 2:
+              return ordered[middle]
+          return (ordered[middle - 1] + ordered[middle]) / 2
+  tests:
+    test_median.py: |
+      from summary import median
+
+      def test_even_and_odd():
+          assert median([1, 2, 3, 4]) == 2.5
+          assert median([3, 1, 2]) == 2
+
+tags:
+  issue: "Calling add_tag('a') and then add_tag('b') returns ['a', 'b']. Each call without a list should start empty."
+  files:
+    tags.py: |
+      def add_tag(tag, tags=[]):
+          tags.append(tag)
+          return tags
+  fixed:
+    tags.py: |
+      def add_tag(tag, tags=None):
+          tags = [] if tags is None else tags
+          tags.append(tag)
+          return tags
+  tests:
+    test_tags.py: |
+      from tags import add_tag
+
+      def test_separate_calls():
+          assert add_tag("a") == ["a"]
+          assert add_tag("b") == ["b"]
+
+version:
+  issue: "newer('1.10', '1.9') returns False, because versions are compared as text."
+  files:
+    version.py: |
+      def newer(left, right):
+          return left > right
+  fixed:
+    version.py: |
+      def newer(left, right):
+          def key(version):
+              return [int(part) for part in version.split(".")]
+          return key(left) > key(right)
+  tests:
+    test_version.py: |
+      from version import newer
+
+      def test_two_digits():
+          assert newer("1.10", "1.9")
