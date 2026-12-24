@@ -6,6 +6,7 @@ from patchwork.demo import DemoEnvironment
 from patchwork.grading import collect_diff, grade, parse_results
 from patchwork.leaks import content_leaks, history_leaks, prompt_leaks, scrub_history
 from patchwork.sandbox import LocalSandbox
+from patchwork.tasks import full_test_command
 
 GIT = "git -c user.name=t -c user.email=t@t"
 LOG = "=== short test summary info ===\n"
@@ -112,3 +113,10 @@ def test_local_sandbox_stays_in_its_folder_and_times_out(tmp_path):
     with pytest.raises(PermissionError):
         box.read_file("../secret")
     assert box.exec("sleep 20", timeout=1).timed_out
+
+
+def test_test_files_are_added_only_when_the_command_names_none():
+    patch = "".join(f"diff --git a/{f} b/{f}\n" for f in (
+        "tests/test_b.py", "tests/conftest.py", "tests/data.json", "pkg/a_test.py"))
+    assert full_test_command("pytest -rA", patch) == "pytest -rA pkg/a_test.py tests/test_b.py"
+    assert full_test_command("pytest tests/test_z.py", patch) == "pytest tests/test_z.py"

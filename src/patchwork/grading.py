@@ -23,6 +23,7 @@ class Grade:
     to_fix: int = 0
     broken: int = 0  # PASS_TO_PASS tests that now fail
     log_tail: str = ""
+    failing: tuple[str, ...] = ()  # up to ten required tests that did not pass
 
 
 def collect_diff(box: Sandbox, base: str) -> str:
@@ -87,5 +88,7 @@ def grade(box: Sandbox, task: Task, diff: str, timeout: int = 1200) -> Grade:
         reason = "tests did not run"
     else:
         reason = "tests failed"
-    return Grade(resolved, reason, fixed, to_fix, broken, run.output[-2000:])
+    failing = [f"{results.get(t, 'MISSING')} {t}" for t in (*task.fail_to_pass, *task.pass_to_pass)
+               if results.get(t) not in _GOOD]
+    return Grade(resolved, reason, fixed, to_fix, broken, run.output[-2000:], tuple(failing[:10]))
 

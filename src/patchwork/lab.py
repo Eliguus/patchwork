@@ -92,6 +92,8 @@ def validate(a) -> None:
     out = Path(a.output)
     results = json.loads(out.read_text()) if out.exists() else {}
     env = DockerEnvironment()
+    if a.only:
+        chosen = [t for t in chosen if a.only in t.instance_id]
     chosen.sort(key=lambda t: (t.repo, t.instance_id))
     for i, task in enumerate(chosen[:a.limit]):
         if task.instance_id in results:
@@ -104,14 +106,21 @@ def validate(a) -> None:
             leaks = history_leaks(box) + content_leaks(box, task) + prompt_leaks(task)
             non_root = box.drop_root()
         grades: dict[str, list[str]] = {"gold": [], "empty": []}
+        why = None
         for _ in range(a.times):
             for kind, diff in (("gold", task.patch), ("empty", "")):
                 with closing(env.open(task, False)) as box:
-                    grades[kind].append(grade(box, task, diff).reason)
+                    g = grade(box, task, diff)
+                grades[kind].append(g.reason)
+                if kind == "gold" and not g.resolved:
+                    why = {"fixed": g.fixed, "to_fix": g.to_fix, "broken": g.broken,
+                           "failing": g.failing, "log": g.log_tail}
+            if why:
+                break  # one failure of the correct fix is enough to drop a task
         valid = (not leaks and set(grades["gold"]) == {"resolved"}
                  and set(grades["empty"]) == {"tests failed"})
         results[task.instance_id] = {"valid": valid, "leaks": leaks, "non_root": non_root,
-                                     **grades}
+                                     **grades, "why_gold_failed": why}
         out.write_text(json.dumps(results, indent=1) + "\n", encoding="utf-8")
         env.release([task])
         print(f"[{i + 1}/{len(chosen)}] {task.instance_id}: "
@@ -366,7 +375,8 @@ def main() -> None:
     add("pools", pools, sizes=dict(required=True, help="such as main=40,holdout=40"),
         pool=dict(choices=["fresh", "old"], default="fresh"), valid=dict(),
         seed=dict(type=int, default=20261224), **size)
-    add("validate", validate, list=dict(), times=dict(type=int, default=3),
+    add("validate", validate, list=dict(), only=dict(help="part of a task id"),
+        times=dict(type=int, default=3),
         limit=dict(type=int), output=dict(default="experiments/validation.json"),
         min_free_gb=dict(type=float, default=5), **size)
     add("run", run, config=dict(required=True), minutes=dict(type=float),

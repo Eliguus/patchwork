@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import random
 import re
+import shlex
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -73,7 +74,20 @@ def from_row(row: dict[str, Any]) -> Task:
         issue=row["problem_statement"], interface=row.get("interface") or "",
         patch=row["patch"], test_patch=row["test_patch"],
         fail_to_pass=tuple(row["FAIL_TO_PASS"]), pass_to_pass=tuple(row["PASS_TO_PASS"]),
-        test_command=row["install_config"]["test_cmd"])
+        test_command=full_test_command(row["install_config"]["test_cmd"], row["test_patch"]))
+
+
+def full_test_command(command: str, test_patch: str) -> str:
+    """Add the test files when the dataset's command names none.
+
+    Older splits leave them out and expect the harness to take them from the test patch.
+    Without them pytest runs the project's whole suite.
+    """
+    files = [f for f in patch_files(test_patch) if f.endswith(".py")]
+    if any(word.split("::")[0].endswith(".py") for word in shlex.split(command)):
+        return command
+    tests = [f for f in files if re.search(r"(^|/)(test_[^/]*|[^/]*_test)\.py$", f)] or files
+    return " ".join([command, *map(shlex.quote, sorted(set(tests)))])
 
 
 def save_tasks(tasks: Iterable[Task], path: str | Path) -> None:
