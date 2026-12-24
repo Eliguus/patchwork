@@ -1,0 +1,91 @@
+"""The loop, its limits, context handling and overflow, all with recorded replies."""
+
+import pytest
+
+from patchwork.agent import run_agent
+from patchwork.config import AgentConfig, Limits, ModelSettings
+from patchwork.context import KEEP_RECENT, MARK, fit
+from patchwork.model import ContextOverflow, LlamaServer, ReplayModel
+from patchwork.sandbox import InfraError
+
+LS = {"calls": [{"name": "bash", "args": {"command": "ls"}}]}
+SUBMIT = {"calls": [{"name": "submit"}]}
+
+
+def go(memory, replies, factors="", context=16_384, clock=None, answers=None, **limits):
+    events = []
+    config = AgentConfig("x", factors, limits=Limits(**limits))
+    kw = {"clock": clock} if clock else {}
+    out = run_agent(config, ReplayModel(replies, context), memory({}, answers), "issue",
+                    record=events.append, **kw)
+    return out, events
+
+
+def test_submit_ends_the_run_and_later_calls_are_ignored(memory):
+    both = {"calls": [{"name": "submit"}, {"name": "bash", "args": {"command": "rm x"}}]}
+    out, events = go(memory, [LS, both, LS])
+    assert (out.status, out.steps) == ("submitted", 2)
+    assert len(events[-2]["calls"]) == 1 and events[-1]["status"] == "submitted"
+    assert out.tokens > 0
+
+
+def test_step_token_and_wall_limits(memory):
+    assert go(memory, [LS] * 9, max_steps=3)[0].status == "limit_steps"
+    assert go(memory, [LS] * 9, max_tokens=1)[0].steps == 1
+    assert go(memory, [LS] * 9, max_tokens=1)[0].status == "limit_tokens"
+    ticks = iter(range(0, 10_000, 100))
+    out, _ = go(memory, [LS] * 9, clock=lambda: next(ticks), max_wall_seconds=250)
+    assert out.status == "limit_wall"
+
+
+def test_reply_without_tool_call_is_counted_and_answered(memory):
+    out, _ = go(memory, [{"content": "hm"}, SUBMIT])
+    assert out.status == "submitted" and out.bad_calls == 1
+
+
+def test_overflow_is_loud_without_d_and_avoided_with_d(memory):
+    replies, answers = [LS] * 12 + [SUBMIT], {"ls": "word " * 600}
+    kw = dict(context=9000, answers=answers)
+    assert go(memory, replies, **kw)[0].status == "limit_context"
+    assert go(memory, replies, factors="ad", **kw)[0].status == "submitted"
+
+
+def test_fit_keeps_recent_output_and_the_issue():
+    messages = [{"role": "user", "content": "issue " * 100}]
+    messages += [{"role": "tool", "content": "x" * 4000} for _ in range(10)]
+    fit(messages, lambda: sum(len(m["content"]) for m in messages) // 4, 8000)
+    assert messages[0]["content"] == "issue " * 100
+    assert all(len(m["content"]) == 4000 for m in messages[-KEEP_RECENT:])
+    assert messages[1]["content"].endswith(MARK)
+
+
+class FakeServer(LlamaServer):
+    """A llama-server whose tokenizer returns one token per word."""
+
+    def __init__(self, words, seen=None, n_ctx=4096):
+        super().__init__(ModelSettings(context_length=4096, max_completion_tokens=1000))
+        self.words, self.seen, self.n_ctx, self.paths = words, seen or words, n_ctx, []
+
+    def _call(self, path, body=None, timeout=0):
+        self.paths.append(path)
+        return {"/props": {"default_generation_settings": {"n_ctx": self.n_ctx}},
+                "/apply-template": {"prompt": "w " * self.words},
+                "/tokenize": {"tokens": [0] * self.words},
+                "/v1/chat/completions": {
+                    "usage": {"prompt_tokens": self.seen, "completion_tokens": 5},
+                    "choices": [{"message": {"content": "hi"}}]}}[path]
+
+
+def test_server_overflow_fails_before_the_call():
+    server = FakeServer(3097)
+    with pytest.raises(ContextOverflow):
+        server.complete([], [], 0)
+    assert "/v1/chat/completions" not in server.paths
+    assert FakeServer(3096).complete([], [], 0).content == "hi"
+
+
+def test_silent_truncation_and_wrong_context_are_detected():
+    with pytest.raises(InfraError, match="saw 2000 of 3000"):
+        FakeServer(3000, seen=2000).complete([], [], 0)
+    with pytest.raises(InfraError, match="context is 2048"):
+        FakeServer(1, n_ctx=2048).verify()
