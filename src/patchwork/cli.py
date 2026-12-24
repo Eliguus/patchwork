@@ -134,7 +134,7 @@ def parser() -> argparse.ArgumentParser:
                    "b edit guard, c test runner, d context management (default: all)")
     f.add_argument("--max-steps", type=int, default=40)
     f.add_argument("--model-url", default="http://127.0.0.1:8080")
-    f.add_argument("--context", type=int, default=16_384, help="the server's context length")
+    f.add_argument("--context", type=int, default=32_768, help="the server's context length")
     f.add_argument("--output", help="also write the diff to this file")
     f.set_defaults(run=_fix)
 

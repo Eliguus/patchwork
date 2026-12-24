@@ -20,7 +20,7 @@ class Limits:
     """Limits that are identical in every configuration of an experiment."""
 
     max_steps: int = 40
-    max_tokens: int = 400_000  # prompt + completion tokens, summed over all calls
+    max_tokens: int = 800_000  # prompt + completion tokens, summed over all calls
     max_wall_seconds: int = 1800
     command_seconds: int = 120
     max_output_chars: int = 10_000
@@ -35,10 +35,14 @@ class ModelSettings:
     name: str = ""
     weights_sha256: str = ""
     server_version: str = ""
-    context_length: int = 16_384
+    context_length: int = 32_768
     max_completion_tokens: int = 2048
-    temperature: float = 0.2
-    top_p: float = 0.95
+    # The model card's values without thinking. Its presence penalty of 1.5 is left out,
+    # because edits must repeat existing code exactly.
+    temperature: float = 0.7
+    top_p: float = 0.8
+    top_k: int = 20
+    min_p: float = 0.0
     seed: int = 0
     thinking: bool = False
     parallel_slots: int = 1

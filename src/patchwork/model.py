@@ -96,7 +96,8 @@ class LlamaServer:
         check_fits(expected, self)
         r = self._call("/v1/chat/completions", {
             **self._body(messages, tools), "max_tokens": self.max_completion_tokens,
-            "temperature": self.s.temperature, "top_p": self.s.top_p, "seed": seed,
+            "temperature": self.s.temperature, "top_p": self.s.top_p,
+            "top_k": self.s.top_k, "min_p": self.s.min_p, "seed": seed,
             "cache_prompt": True})
         used = r["usage"]
         if used["prompt_tokens"] < expected - 8:
