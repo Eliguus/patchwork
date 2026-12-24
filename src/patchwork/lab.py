@@ -12,6 +12,7 @@ import json
 import math
 import random
 import shutil
+import subprocess
 import sys
 import tarfile
 import urllib.request
@@ -22,8 +23,10 @@ import numpy as np
 
 from .analysis import Plan, export, outcome_array
 from .config import FACTORIAL_CELLS, load_experiment
+from .failures import LABELS, compare_probes, probe_messages, probe_result, suggest
 from .grading import grade
 from .leaks import content_leaks, history_leaks, prompt_leaks, scrub_history
+from .model import ContextOverflow, make_model
 from .runner import GIB, DockerEnvironment, run_experiment
 from .sandbox import DockerSandbox
 from .stats import aa_check, compare_pair, estimate_spread, kappa, power
@@ -34,16 +37,8 @@ DATASET = "nebius/SWE-rebench-leaderboard"
 REVISION = "34d5a58864acf91613740a09ec5d205228dcfa39"
 MODEL_RELEASED = "2026-03-02"
 LISTS = Path("experiments/tasks")
-#: Failure labels, written before any run was labelled.
-LABELS = {
-    "wrong_location": "No file from the correct fix was changed.",
-    "wrong_fix": "A correct file was changed, but the required tests still fail.",
-    "broke_tests": "The required tests pass, but a test that used to pass now fails.",
-    "malformed_calls": "At least half of the tool calls were invalid.",
-    "loop": "The same call was made four times or more, or the last ten steps changed nothing.",
-    "limit": "A limit ended a run that was still making progress.",
-    "environment": "The sandbox or the tests failed for reasons the agent did not cause.",
-}
+VERIFIED = ("https://huggingface.co/datasets/princeton-nlp/SWE-bench_Verified/resolve/main/data/"
+            "test-00000-of-00001.parquet")
 
 
 def download(a) -> None:
@@ -248,6 +243,69 @@ def label(a) -> None:
     print(f"{folder}: {min(a.count, len(failed))} runs. The agent's name is left out on purpose.")
 
 
+def taxonomy(a) -> None:
+    """M5: label every failed run by rule and count the labels."""
+    tasks, store = load_tasks(a.task_data), Store(a.store)
+    rows, counts = [], {}
+    for r in store.runs(a.experiment):
+        if r["resolved"]:
+            continue
+        steps = read_trajectory(a.store, r["trajectory"]) if r["trajectory"] else []
+        name = suggest(r, steps, tasks[r["task"]])
+        rows.append([r["id"], name])
+        counts[r["agent"], name] = counts.get((r["agent"], name), 0) + 1
+    store.close()
+    with open(a.output, "w", newline="", encoding="utf-8") as f:
+        csv.writer(f).writerows([["run", "label"], *rows])
+    for (agent, name), n in sorted(counts.items()):
+        print(f"{agent:12} {name:16} {n}")
+
+
+def probe(a) -> None:
+    """M5: can the model name the file to fix without seeing the repository?"""
+    import pyarrow.parquet as pq
+
+    path = Path("data/dataset/verified.parquet")
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with urllib.request.urlopen(VERIFIED, timeout=120) as r:
+            path.write_bytes(r.read())
+    rows = sorted(pq.read_table(path).to_pylist(), key=lambda r: r["instance_id"])
+    old = [Task(r["instance_id"], r["repo"], r["base_commit"], r["created_at"], "",
+                r["problem_statement"], "", r["patch"], r["test_patch"], (), (), "")
+           for r in random.Random(a.seed).sample(rows, a.count)]
+    fresh = read_list(a.list, load_tasks(a.task_data))
+    model = make_model(load_experiment(a.config).agents[0].model, "", "")
+    found: dict[str, list] = {}
+    for name, tasks in (("old", old), ("fresh", fresh)):
+        found[name] = []
+        for t in tasks:
+            try:
+                answer = model.complete(probe_messages(t), [], a.seed).content
+            except ContextOverflow:
+                print(f"skipped {t.instance_id}: the issue is too long")
+                continue
+            found[name].append(probe_result(t, answer))
+    Path(a.output).write_text(json.dumps(found, indent=1), encoding="utf-8")
+    print(compare_probes(found["old"], found["fresh"]))
+
+
+def serve(a) -> None:
+    """Start the model server with the settings from a config, after checking the weights."""
+    m = load_experiment(a.config).agents[0].model
+    weights = Path(a.models) / f"{m.name}.gguf"
+    with open(weights, "rb") as f:
+        actual = hashlib.file_digest(f, "sha256").hexdigest()
+    if actual != m.weights_sha256:
+        sys.exit(f"{weights} has checksum {actual}, the config expects {m.weights_sha256}")
+    # The server's prompt cache may take 8 GB of ordinary RAM by default. Switch it off.
+    command = [a.server, "-m", str(weights), "-c", str(m.context_length * m.parallel_slots),
+               "-np", str(m.parallel_slots), "-ngl", "99", "--cache-ram", "0", "-ctxcp", "2",
+               "--host", "127.0.0.1", "--port", m.url.rsplit(":", 1)[1], "--jinja"]
+    print(" ".join(command), flush=True)
+    sys.exit(subprocess.call(command))
+
+
 def archive(a) -> None:
     """Pack the raw data for a release and write a manifest that can be committed."""
     root, files = Path(a.store), []
@@ -324,6 +382,14 @@ def main() -> None:
     add("label", label, experiment=dict(), count=dict(type=int, default=30),
         seed=dict(type=int, default=1), output=dict(default="data/labels"),
         compare=dict(nargs=2, metavar=("SHEET", "SHEET")))
+    add("taxonomy", taxonomy, experiment=dict(required=True),
+        output=dict(default="data/labels-by-rule.csv"))
+    config = dict(default="experiments/baseline.yaml")
+    add("probe", probe, config=config, list=dict(default="experiments/tasks/main.json"),
+        count=dict(type=int, default=30), seed=dict(type=int, default=20261224),
+        output=dict(default="data/probe.json"))
+    add("serve", serve, config=config, server=dict(default="data/llama/bin/llama-server.exe"),
+        models=dict(default="data/models"))
     add("archive", archive, output=dict(default="data/patchwork-runs.tar.gz"))
     add("smoke", smoke, image=dict(default="python:3.12-slim"))
     a = p.parse_args()

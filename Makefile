@@ -2,7 +2,7 @@
 PY ?= $(if $(wildcard .venv/Scripts/python.exe),.venv/Scripts/python.exe,$(if $(wildcard .venv/bin/python),.venv/bin/python,python3))
 CONFIG ?= experiments/smoke.yaml
 .DEFAULT_GOAL := help
-.PHONY: help install test lint demo data smoke eval report
+.PHONY: help install test lint demo data smoke serve eval report
 
 help:     ## Show this list
 	@echo "Patchwork: a coding agent, and a tool that tells you whether a change to an agent helped."
@@ -26,6 +26,8 @@ data:     ## Download the pinned task data (about 3 MB)
 	$(PY) -m patchwork.lab download
 smoke:    ## Check that Docker isolates commands on this machine
 	$(PY) -m patchwork.lab smoke
+serve:    ## Start the local model server (needs the files in data/)
+	$(PY) -m patchwork.lab serve
 eval:     ## Show the cost of CONFIG=...; add YES=--yes to run it
 	$(PY) -m patchwork.lab run --config $(CONFIG) $(YES)
 report:   ## Rebuild report.html from the results in runs/

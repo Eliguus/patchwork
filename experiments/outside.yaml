@@ -1,0 +1,18 @@
+# M4: mini-swe-agent, unmodified, with the same model, tasks and limits. Model details are filled in after M0.
+name: m4-outside
+tasks: experiments/tasks/holdout.json
+repeats: 2
+order_seed: 1
+model:
+  kind: llama-server
+  name: Qwen3.5-4B-Q4_K_M
+  weights_sha256: 00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4
+  server_version: b13683-d5805a310
+  context_length: 16384
+agents:
+  - {name: none, factors: ""}
+  - name: mini
+    kind: command
+    # On Linux: .venv-mini/bin/python
+    command: [.venv-mini/Scripts/python.exe, experiments/adapters/mini_swe.py,
+              Qwen3.5-4B-Q4_K_M, "http://127.0.0.1:8080", "16384", "40", "1800", "0.2"]

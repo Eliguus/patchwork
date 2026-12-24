@@ -4,6 +4,8 @@ An external agent is a command on the host. It finds its input in environment va
 
 ``PATCHWORK_ISSUE_FILE``  text file with the issue
 ``PATCHWORK_CONTAINER``   running container; use ``docker exec`` to work in it (Docker only)
+``PATCHWORK_USER``        user for ``docker exec -u``, so files keep the right owner
+``PATCHWORK_SEED``        seed for this run
 ``PATCHWORK_WORKDIR``     the repository's path (inside the container, if there is one)
 ``PATCHWORK_USAGE_FILE``  optional output: JSON with any of ``steps``, ``prompt_tokens``,
                           ``completion_tokens`` and ``status``
@@ -49,6 +51,7 @@ def run_command_agent(config: AgentConfig, box: DockerSandbox | LocalSandbox, ta
         env = {**os.environ, "PATCHWORK_ISSUE_FILE": str(issue), "PATCHWORK_SEED": str(seed),
                "PATCHWORK_USAGE_FILE": str(usage),
                "PATCHWORK_CONTAINER": box.name if isolated else "",
+               "PATCHWORK_USER": box.user if isolated else "",
                "PATCHWORK_WORKDIR": box.workdir if isolated else str(box.root)}
         record({"type": "start", "command": list(config.command), "messages": [], "tools": []})
         with open(log, "wb") as out:
