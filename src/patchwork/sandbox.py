@@ -16,13 +16,16 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol
 
-#: Output beyond this is dropped inside the sandbox, so a runaway command cannot fill host RAM.
-MAX_CAPTURE_BYTES = 1_000_000
+#: Only the start and the end of a long output leave the sandbox, so a runaway command cannot
+#: fill host RAM. The end matters most: pytest prints its results there.
+KEEP_START_BYTES = 200_000
+KEEP_END_BYTES = 2_000_000
 AGENT_UID = "1000:1000"
 
 # The command arrives on stdin: Windows limits a command line to 32K characters.
 _WRAPPER = (
-    f'cmd=$(cat); timeout -k 5 "$1" bash -c "$cmd" </dev/null 2>&1 | head -c {MAX_CAPTURE_BYTES}; '
+    'cmd=$(cat); timeout -k 5 "$1" bash -c "$cmd" </dev/null 2>&1 | '
+    f"{{ head -c {KEEP_START_BYTES}; tail -c {KEEP_END_BYTES}; }}; "
     "exit ${PIPESTATUS[0]}"
 )
 _ACTIVATE = (

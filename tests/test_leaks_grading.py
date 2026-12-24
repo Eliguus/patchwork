@@ -5,7 +5,7 @@ import pytest
 from patchwork.demo import DemoEnvironment
 from patchwork.grading import collect_diff, grade, parse_results
 from patchwork.leaks import content_leaks, history_leaks, prompt_leaks, scrub_history
-from patchwork.sandbox import LocalSandbox
+from patchwork.sandbox import KEEP_END_BYTES, KEEP_START_BYTES, LocalSandbox
 from patchwork.tasks import full_test_command
 
 GIT = "git -c user.name=t -c user.email=t@t"
@@ -106,6 +106,18 @@ def test_a_test_missing_from_the_results_is_not_a_pass(memory, make_task):
 def test_windows_line_endings_do_not_hide_results(tmp_path):
     r = LocalSandbox(tmp_path).exec("printf 'a\\r\\nb\\r\\n'")
     assert r.output == "a\nb\n"
+
+
+def test_very_long_output_keeps_the_results_at_the_end(tmp_path):
+    box = LocalSandbox(tmp_path)
+    r = box.exec("echo first; head -c 3000000 /dev/zero | tr '\\0' x; echo; "
+                 "echo '=== short test summary info ==='; echo 'PASSED t.py::test_a'; exit 3")
+    assert r.exit_code == 3 and r.output.startswith("first\n")
+    assert len(r.output) <= KEEP_START_BYTES + KEEP_END_BYTES
+    assert parse_results(r.output) == {"t.py::test_a": "PASSED"}
+
+    short = box.exec("seq 1 60000")  # longer than the start alone, so both parts are used
+    assert short.output == "".join(f"{i}\n" for i in range(1, 60001))
 
 
 def test_local_sandbox_stays_in_its_folder_and_times_out(tmp_path):
