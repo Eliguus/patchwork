@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -75,6 +76,12 @@ class LlamaServer:
         actual = props.get("default_generation_settings", {}).get("n_ctx")
         if actual != self.s.context_length:
             raise InfraError(f"server context is {actual}, config says {self.s.context_length}")
+        loaded = re.split(r"[\\/]", props.get("model_path", ""))[-1].removesuffix(".gguf")
+        if self.s.name and loaded != self.s.name:
+            raise InfraError(f"server runs {loaded!r}, config says {self.s.name!r}")
+        build = props.get("build_info", "")
+        if self.s.server_version and build != self.s.server_version:
+            raise InfraError(f"server is {build!r}, config says {self.s.server_version!r}")
         return props
 
     def count(self, messages: list[dict], tools: list[dict]) -> int:
@@ -130,7 +137,9 @@ class ReplayModel:
 def make_model(settings: ModelSettings, task_id: str, agent: str) -> Model:
     """Create the model a configuration asks for."""
     if settings.kind == "llama-server":
-        return LlamaServer(settings)
+        server = LlamaServer(settings)
+        server.verify()
+        return server
     if settings.kind == "replay":
         import yaml
 

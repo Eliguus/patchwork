@@ -68,7 +68,8 @@ class FakeServer(LlamaServer):
 
     def _call(self, path, body=None, timeout=0):
         self.paths.append(path)
-        return {"/props": {"default_generation_settings": {"n_ctx": self.n_ctx}},
+        return {"/props": {"default_generation_settings": {"n_ctx": self.n_ctx},
+                           "model_path": "C:\\m\\real.gguf"},
                 "/apply-template": {"prompt": "w " * self.words},
                 "/tokenize": {"tokens": [0] * self.words},
                 "/v1/chat/completions": {
@@ -89,3 +90,12 @@ def test_silent_truncation_and_wrong_context_are_detected():
         FakeServer(3000, seen=2000).complete([], [], 0)
     with pytest.raises(InfraError, match="context is 2048"):
         FakeServer(1, n_ctx=2048).verify()
+
+
+def test_wrong_model_is_detected():
+    server = FakeServer(1)
+    server.s = ModelSettings(context_length=4096, name="real")
+    server.verify()
+    server.s = ModelSettings(context_length=4096, name="other")
+    with pytest.raises(InfraError, match="server runs 'real'"):
+        server.verify()

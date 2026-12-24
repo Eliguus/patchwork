@@ -7,6 +7,7 @@ model:
   kind: llama-server
   name: Qwen3.5-4B-Q4_K_M
   weights_sha256: 00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4
+  server_version: b13683-d5805a310
   context_length: 16384
 agents:
   - {name: none, factors: ""}

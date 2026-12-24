@@ -271,8 +271,12 @@ def smoke(a) -> None:
         box.workdir = "/testbed"
         checks = {
             "no network": "! timeout 5 bash -c 'echo > /dev/tcp/1.1.1.1/53' 2>/dev/null",
-            "memory limit": "test $(cat /sys/fs/cgroup/memory.max) -le 268435456",
-            "process limit": "test $(cat /sys/fs/cgroup/pids.max) -le 64"}
+            # The first path is for cgroup v2, the second for v1, which older WSL kernels use.
+            "memory limit": "test $(cat /sys/fs/cgroup/memory.max "
+                            "/sys/fs/cgroup/memory/memory.limit_in_bytes 2>/dev/null) "
+                            "-le 268435456",
+            "process limit": "test $(cat /sys/fs/cgroup/pids.max "
+                             "/sys/fs/cgroup/pids/pids.max 2>/dev/null) -le 64"}
         ok = {name: box.exec(c).exit_code == 0 for name, c in checks.items()}
         box.exec("chown -R 1000:1000 /testbed; mkdir -p /tmp/home; chown 1000 /tmp/home")
         box.user = "1000:1000"
