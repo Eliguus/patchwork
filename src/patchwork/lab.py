@@ -7,14 +7,17 @@ from __future__ import annotations
 
 import argparse
 import csv
+import ctypes
 import hashlib
 import json
 import math
 import random
+import re
 import shutil
 import subprocess
 import sys
 import tarfile
+import time
 import urllib.request
 from contextlib import closing
 from pathlib import Path
@@ -313,7 +316,34 @@ def serve(a) -> None:
                "-np", str(m.parallel_slots), "-ngl", "99", "--cache-ram", "0", "-ctxcp", "2",
                "--host", "127.0.0.1", "--port", m.url.rsplit(":", 1)[1], "--jinja"]
     print(" ".join(command), flush=True)
-    sys.exit(subprocess.call(command))
+    for crash in range(a.restarts + 1):
+        server = subprocess.Popen(command)
+        try:
+            while server.poll() is None:
+                if (free := free_memory_gb()) < a.min_free_memory:
+                    sys.exit(f"stopped the model server: only {free:.1f} GB of memory left")
+                time.sleep(3)
+        finally:
+            server.kill()
+            server.wait()
+        print(f"the model server ended with code {server.returncode}; crash {crash + 1}",
+              flush=True)
+        time.sleep(5)
+    sys.exit("the model server keeps crashing")
+
+
+def free_memory_gb() -> float:
+    """Memory that programs can still claim, counting the page file on Windows."""
+    if sys.platform == "win32":
+        status = (ctypes.c_ulonglong * 8)()
+        ctypes.cast(status, ctypes.POINTER(ctypes.c_ulong))[0] = 64  # size of the structure
+        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status))
+        return status[4] / GIB
+    try:
+        text = Path("/proc/meminfo").read_text()
+        return int(re.search(r"MemAvailable:\s+(\d+)", text)[1]) * 1024 / GIB
+    except (OSError, TypeError):
+        return math.inf  # not known on this system, so never stop the server for it
 
 
 def archive(a) -> None:
@@ -400,7 +430,8 @@ def main() -> None:
         count=dict(type=int, default=30), seed=dict(type=int, default=20261224),
         output=dict(default="data/probe.json"))
     add("serve", serve, config=config, server=dict(default="data/llama/bin/llama-server.exe"),
-        models=dict(default="data/models"))
+        models=dict(default="data/models"), restarts=dict(type=int, default=20),
+        min_free_memory=dict(type=float, default=1.0))
     add("archive", archive, output=dict(default="data/patchwork-runs.tar.gz"))
     add("smoke", smoke, image=dict(default="python:3.12-slim"))
     a = p.parse_args()

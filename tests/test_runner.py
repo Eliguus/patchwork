@@ -9,6 +9,7 @@ import patchwork.runner as runner
 from patchwork.analysis import Plan, export, factorial, pair
 from patchwork.compare import advice, only, verdict_text
 from patchwork.config import FACTORIAL_CELLS, AgentConfig, Experiment, load_experiment
+from patchwork.lab import free_memory_gb
 from patchwork.report import build
 from patchwork.sandbox import InfraError
 from patchwork.store import Store, read_trajectory
@@ -34,7 +35,7 @@ def setup(tmp_path, make_task, monkeypatch):
     tasks = [make_task(f"t{i}", f"r{i % 3}") for i in range(9)]
     store = Store(tmp_path / "runs")
 
-    def start(agents=("none", "b"), solve=None, repeats=2, check=None, **kw):
+    def start(agents=("none", "b"), solve=None, repeats=2, check=None, wait=0, **kw):
         exp = Experiment("e", "x", tuple(AgentConfig(a, a if a != "none" else "")
                                          for a in agents), repeats, min_free_disk_gb=0)
         calls = []
@@ -45,6 +46,8 @@ def setup(tmp_path, make_task, monkeypatch):
             return result()
         monkeypatch.setattr(runner, "solve", solve or default)
         monkeypatch.setattr(runner, "check_models", check or (lambda exp: None))
+        monkeypatch.setattr(runner, "MODEL_WAIT_SECONDS", wait)
+        monkeypatch.setattr(runner.time, "sleep", lambda _: None)
         n = runner.run_experiment(exp, tasks, store, NoEnvironment(), lambda _: None, **kw)
         return exp, n, calls
     yield start, store, tasks
@@ -123,6 +126,28 @@ def test_a_dead_model_server_stops_the_queue_without_spending_it(setup):
         start(solve=server_dies, check=check)
     assert len(store.runs("e")) == 3 and store.infra_count("e") == 0
     assert start()[1] == 33
+
+
+def test_a_server_that_restarts_costs_the_run_a_retry(setup):
+    start, store, _ = setup
+    state = {"down_for": 0, "crashed": False}
+
+    def crashes_once(env, task, agent, seed, record):
+        if not state["crashed"]:
+            state.update(crashed=True, down_for=3)
+            raise InfraError("connection refused")
+        return result()
+
+    def check(exp):
+        if state["down_for"]:
+            state["down_for"] -= 1
+            raise InfraError("server is down")
+    assert start(solve=crashes_once, check=check, wait=60)[1] == 36
+    assert store.infra_count("e") == 1
+
+
+def test_free_memory_is_a_sensible_number():
+    assert 0 < free_memory_gb() < 100_000
 
 
 def test_only_one_runner(setup):

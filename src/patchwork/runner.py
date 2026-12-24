@@ -10,6 +10,7 @@ import random
 import shutil
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from contextlib import closing
 from dataclasses import asdict
@@ -27,6 +28,7 @@ from .store import Store, TrajectoryWriter
 from .tasks import Task
 
 GIB = 1024**3
+MODEL_WAIT_SECONDS = 300
 say = functools.partial(print, flush=True)
 
 
@@ -178,6 +180,18 @@ def check_models(exp: Experiment) -> None:
         LlamaServer(settings).verify()
 
 
+def wait_for_models(exp: Experiment) -> None:
+    """Give a crashed model server time to restart. Fails if it is still down afterwards."""
+    deadline = time.monotonic() + MODEL_WAIT_SECONDS
+    while True:
+        try:
+            return check_models(exp)
+        except InfraError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(5)
+
+
 def run_experiment(exp: Experiment, tasks: list[Task], store: Store, env: Environment,
                    log: Callable[[str], None] = say,
                    max_runs: int | None = None) -> int:
@@ -216,8 +230,8 @@ def run_experiment(exp: Experiment, tasks: list[Task], store: Store, env: Enviro
                                    run_seed(run["task"], run["repeat"]), writer)
                 except InfraError as e:
                     writer.close()
-                    try:
-                        check_models(exp)
+                    try:  # a crash that heals still counts as a failure of this run
+                        wait_for_models(exp)
                     except InfraError as down:  # do not spend the whole queue on a dead server
                         store.recover(exp.name)
                         raise RuntimeError(f"stopped, can resume: {down}") from e
