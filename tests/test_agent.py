@@ -1,8 +1,10 @@
 """The loop, its limits, context handling and overflow, all with recorded replies."""
 
+import json
+
 import pytest
 
-from patchwork.agent import REPEATED, budget_note, run_agent
+from patchwork.agent import REPEATED, TOO_LATE, budget_note, run_agent
 from patchwork.config import AgentConfig, Limits, ModelSettings
 from patchwork.context import KEEP_RECENT, MARK, fit
 from patchwork.model import ContextOverflow, LlamaServer, ReplayModel
@@ -112,3 +114,30 @@ def test_a_repeated_call_with_the_same_result_is_pointed_out(memory):
     _, events = go(memory, [LS, LS, LS, SUBMIT], answers={"ls": "a.py"})
     outputs = [e["calls"][0]["output"] for e in events if e["type"] == "step"]
     assert [REPEATED in o for o in outputs] == [False, True, True, False]
+
+
+def test_a_cut_off_call_is_the_agents_error_and_leaves_a_readable_history(memory):
+    class Strict(ReplayModel):
+        """Like the real server: refuses a history with broken tool calls."""
+
+        def complete(self, messages, tools, seed):
+            for m in messages:
+                for call in m.get("tool_calls", []):
+                    json.loads(call["function"]["arguments"])
+            return super().complete(messages, tools, seed)
+
+    model = Strict([LS, SUBMIT], 16_384)
+    first = model.complete([], [], 0)
+    first.tool_calls[0]["function"]["arguments"] = '{"command": "cat > x'
+    replies = iter([first])
+    original = model.complete
+    model.complete = lambda *a: next(replies, None) or original(*a)
+    out = run_agent(AgentConfig("x"), model, memory({}), "issue")
+    assert out.status == "submitted" and out.bad_calls == 1
+
+
+def test_the_last_steps_only_allow_editing_and_submitting(memory):
+    out, events = go(memory, [LS] * 4 + [SUBMIT], max_steps=5, answers={"ls": "a.py"})
+    outputs = [e["calls"][0]["output"] for e in events if e["type"] == "step"]
+    assert [TOO_LATE in o for o in outputs] == [False, False, True, True, False]
+    assert out.status == "submitted"

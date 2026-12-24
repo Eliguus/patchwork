@@ -172,7 +172,8 @@ class Toolbox:
                     raise ToolError(f"{key} must be text")
             return clip(fn(**args), self.config.limits.max_output_chars), True
         except json.JSONDecodeError as e:
-            return f"Error: arguments are not valid JSON: {e}", False
+            return (f"Error: arguments are not valid JSON: {e}. If the call was cut off, "
+                    "make it much shorter."), False
         except (ToolError, PermissionError, ValueError) as e:
             return f"Error: {e}", False
         except FileNotFoundError as e:

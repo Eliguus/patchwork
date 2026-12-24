@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -17,6 +18,9 @@ NO_CALL = "Your reply had no tool call. Call a tool, or call submit if you are d
 REPEATED = ("\n[You already made this exact call and got the same result. "
             "Do something different.]")
 LAST_STEPS = 10  # from here on, the step counter also asks the model to finish
+FINAL_STEPS = 3  # in these, only editing and submitting still work
+FINISHING = ("edit_file", "submit")
+TOO_LATE = "Not run. In the last steps only edit_file and submit work. Call submit now."
 
 
 def budget_note(step: int, max_steps: int) -> str:
@@ -47,6 +51,20 @@ class Outcome:
     def tokens(self) -> int:
         """All tokens processed and generated."""
         return self.prompt_tokens + self.completion_tokens
+
+
+def readable(call: dict[str, Any]) -> dict[str, Any]:
+    """A tool call that the server can read back.
+
+    A call cut off by the token limit is not valid JSON, and the server refuses a conversation
+    that contains one. That is the agent's mistake, so it must not look like a server failure.
+    """
+    arguments = call["function"]["arguments"]
+    try:
+        valid = isinstance(arguments, dict) or isinstance(json.loads(arguments or "{}"), dict)
+    except json.JSONDecodeError:
+        valid = False
+    return call if valid else {**call, "function": {**call["function"], "arguments": "{}"}}
 
 
 def first_messages(issue: str, interface: str = "") -> list[dict[str, Any]]:
@@ -88,13 +106,16 @@ def run_agent(config: AgentConfig, model: Model, sandbox: Sandbox, issue: str,
         out.completion_tokens += reply.completion_tokens
         assistant: dict[str, Any] = {"role": "assistant", "content": reply.content}
         if reply.tool_calls:
-            assistant["tool_calls"] = reply.tool_calls
+            assistant["tool_calls"] = [readable(c) for c in reply.tool_calls]
         messages.append(assistant)
 
         results = []
         for call in reply.tool_calls:
             name = call["function"]["name"]
-            output, ok = tools.call(name, call["function"]["arguments"])
+            if out.steps > limits.max_steps - FINAL_STEPS and name not in FINISHING:
+                output, ok = TOO_LATE, True
+            else:
+                output, ok = tools.call(name, call["function"]["arguments"])
             out.bad_calls += not ok
             key = (name, str(call["function"]["arguments"]))
             if seen.get(key) == output:
