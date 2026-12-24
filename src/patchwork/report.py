@@ -6,6 +6,7 @@ import base64
 import gzip
 import html
 import json
+import math
 from typing import Any
 
 from .analysis import FACTOR_NAMES, Plan, export
@@ -133,7 +134,10 @@ def effect_chart(effects: list[dict[str, Any]]) -> str:
 def scatter(agents: list[dict[str, Any]]) -> str:
     """Tokens per run against resolve rate, one labelled dot per agent."""
     width, height, left, bottom = 860, 360, 60, 50
-    most = max(a["tokens_per_run"] for a in agents) * 1.15 or 1.0
+    top = max(a["tokens_per_run"] for a in agents) or 1.0
+    size = 10 ** math.floor(math.log10(top / 4))
+    tick = next(k * size for k in (1, 2, 2.5, 5, 10) if k * size * 4 >= top)
+    most = 4 * tick
     parts = [f'<svg viewBox="0 0 {width} {height}" role="img" '
              'aria-label="Tokens per run against resolve rate">']
 
@@ -172,7 +176,8 @@ def scatter(agents: list[dict[str, Any]]) -> str:
 def _effects_table(result: dict[str, Any]) -> str:
     rows = []
     for outcome, effects in result["effects"].items():
-        label, scale, _ = FAMILIAR[outcome]
+        label, scale, unit = FAMILIAR[outcome]
+        label += f" ({unit.strip()})" if unit else ""
         digits = 0 if outcome == "tokens" else 1
         for e in effects:
             p = e["p_adjusted"] if e["p_adjusted"] is not None else e["p"]
@@ -269,7 +274,7 @@ def build(store: Store, name: str, plan: Plan, note: str = "") -> str:
         body.append("<h2>Effect on the resolve rate</h2>"
                     f'<div class="card">{effect_chart(r["effects"]["resolved"])}</div>'
                     '<p class="note">Dots are estimates and lines are intervals. An interval that '
-                    "crosses 0 means the direction is not certain.</p>"
+                    "touches or crosses 0 means the direction is not certain.</p>"
                     f'<div class="card">{_effects_table(r)}</div>')
         if r["kind"] == "factorial":
             body.append(
