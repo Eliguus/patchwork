@@ -34,7 +34,7 @@ def setup(tmp_path, make_task, monkeypatch):
     tasks = [make_task(f"t{i}", f"r{i % 3}") for i in range(9)]
     store = Store(tmp_path / "runs")
 
-    def start(agents=("none", "b"), solve=None, repeats=2, **kw):
+    def start(agents=("none", "b"), solve=None, repeats=2, check=None, **kw):
         exp = Experiment("e", "x", tuple(AgentConfig(a, a if a != "none" else "")
                                          for a in agents), repeats, min_free_disk_gb=0)
         calls = []
@@ -44,6 +44,7 @@ def setup(tmp_path, make_task, monkeypatch):
             record({"type": "end", "status": "submitted", "seconds": 1})
             return result()
         monkeypatch.setattr(runner, "solve", solve or default)
+        monkeypatch.setattr(runner, "check_models", check or (lambda exp: None))
         n = runner.run_experiment(exp, tasks, store, NoEnvironment(), lambda _: None, **kw)
         return exp, n, calls
     yield start, store, tasks
@@ -103,6 +104,25 @@ def test_infrastructure_failures_retry_twice_then_count_as_unresolved(setup):
     bad = [r for r in store.runs("e") if r["status"] == "infra_failed"]
     assert len(bad) == 2 and all(r["resolved"] == 0 for r in bad)
     assert len(tries) == 6 and store.infra_count("e") == 6
+
+
+def test_a_dead_model_server_stops_the_queue_without_spending_it(setup):
+    start, store, _ = setup
+    up = [True]
+
+    def server_dies(env, task, agent, seed, record):
+        if len(store.runs("e")) == 3:
+            up[0] = False
+            raise InfraError("connection refused")
+        return result()
+
+    def check(exp):
+        if not up[0]:
+            raise InfraError("server is down")
+    with pytest.raises(RuntimeError, match="can resume"):
+        start(solve=server_dies, check=check)
+    assert len(store.runs("e")) == 3 and store.infra_count("e") == 0
+    assert start()[1] == 33
 
 
 def test_only_one_runner(setup):

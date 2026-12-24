@@ -21,7 +21,7 @@ from .agent import run_agent
 from .config import AgentConfig, Experiment, digest
 from .grading import collect_diff, grade
 from .leaks import content_leaks, history_leaks, prompt_leaks, scrub_history
-from .model import make_model
+from .model import LlamaServer, make_model
 from .sandbox import DockerSandbox, InfraError, Sandbox, docker, remove_stale_containers
 from .store import Store, TrajectoryWriter
 from .tasks import Task
@@ -168,6 +168,12 @@ def solve(env: Environment, task: Task, agent: AgentConfig, seed: int, record) -
             "extra": json.dumps({"non_root": non_root})}
 
 
+def check_models(exp: Experiment) -> None:
+    """Fail unless every model server in the experiment is up and is the right one."""
+    for settings in {a.model for a in exp.agents if a.model.kind == "llama-server"}:
+        LlamaServer(settings).verify()
+
+
 def run_experiment(exp: Experiment, tasks: list[Task], store: Store, env: Environment,
                    log: Callable[[str], None] = say,
                    max_runs: int | None = None) -> int:
@@ -178,6 +184,7 @@ def run_experiment(exp: Experiment, tasks: list[Task], store: Store, env: Enviro
     by_id = {t.instance_id: t for t in tasks}
     fingerprint = digest([asdict(exp), [t.hash() for t in tasks], [a.hash() for a in exp.agents]])
     with Lock(store.root):
+        check_models(exp)
         store.create(exp.name, fingerprint, provenance(exp, tasks), exp.agents,
                      plan_runs(exp, tasks))
         if recovered := store.recover(exp.name):
@@ -205,6 +212,11 @@ def run_experiment(exp: Experiment, tasks: list[Task], store: Store, env: Enviro
                                    run_seed(run["task"], run["repeat"]), writer)
                 except InfraError as e:
                     writer.close()
+                    try:
+                        check_models(exp)
+                    except InfraError as down:  # do not spend the whole queue on a dead server
+                        store.recover(exp.name)
+                        raise RuntimeError(f"stopped, can resume: {down}") from e
                     again = store.infra_failure(run["id"], str(e), exp.infra_retries)
                     log(f"infrastructure failure on {run['task']} [{run['agent']}], "
                         f"{'will retry' if again else 'giving up'}: {e}")
