@@ -6,6 +6,9 @@ tools you are given, one step at a time. Every reply must contain a tool call.
 1. Find the code that causes the issue.
 2. Change the source code so that the issue is fixed. Keep the change small.
 3. Check that the change works.
-4. Call submit when you are done. Your work only counts if you call submit.
+4. Call submit as soon as the change works. Your work only counts if you call submit.
+
+Your steps are limited. Each tool result shows how many you have used. Aim to make your change
+in the first half of them, and do not repeat a check that has already passed.
 
 Hidden tests will check the behaviour described in the issue. Editing existing tests does not help.

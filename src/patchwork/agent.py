@@ -14,6 +14,22 @@ from .sandbox import Sandbox
 from .tools import Toolbox
 
 NO_CALL = "Your reply had no tool call. Call a tool, or call submit if you are done."
+REPEATED = ("\n[You already made this exact call and got the same result. "
+            "Do something different.]")
+LAST_STEPS = 10  # from here on, the step counter also asks the model to finish
+
+
+def budget_note(step: int, max_steps: int) -> str:
+    """Tells the model how many steps are left. The same in every configuration."""
+    left = max_steps - step
+    note = f"\n[step {step} of {max_steps}]"
+    if step == max_steps // 2:
+        note += (" Half of your steps are gone. If you have not changed any code yet, "
+                 "edit the most likely place now.")
+    if left <= LAST_STEPS:
+        note += (f" Only {left} left. If your change is in place, call submit now. "
+                 "If not, make it now. Work that is not submitted counts for nothing.")
+    return note
 
 
 @dataclass
@@ -51,6 +67,7 @@ def run_agent(config: AgentConfig, model: Model, sandbox: Sandbox, issue: str,
     messages, started = first_messages(issue, interface), clock()
     record({"type": "start", "messages": messages, "tools": tools.schemas})
     usable = model.context_length - model.max_completion_tokens
+    seen: dict[tuple[str, str], str] = {}
 
     while out.steps < limits.max_steps:
         if clock() - started > limits.max_wall_seconds:
@@ -79,6 +96,11 @@ def run_agent(config: AgentConfig, model: Model, sandbox: Sandbox, issue: str,
             name = call["function"]["name"]
             output, ok = tools.call(name, call["function"]["arguments"])
             out.bad_calls += not ok
+            key = (name, str(call["function"]["arguments"]))
+            if seen.get(key) == output:
+                output += REPEATED
+            else:
+                seen[key] = output
             results.append({"name": name, "arguments": call["function"]["arguments"],
                             "output": output, "ok": ok})
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": output})
@@ -87,6 +109,7 @@ def run_agent(config: AgentConfig, model: Model, sandbox: Sandbox, issue: str,
         if not reply.tool_calls:
             out.bad_calls += 1
             messages.append({"role": "user", "content": NO_CALL})
+        messages[-1]["content"] += budget_note(out.steps, limits.max_steps)
         record({"type": "step", "n": out.steps, "content": reply.content, "calls": results,
                 "prompt_tokens": reply.prompt_tokens,
                 "completion_tokens": reply.completion_tokens,

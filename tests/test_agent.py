@@ -2,7 +2,7 @@
 
 import pytest
 
-from patchwork.agent import run_agent
+from patchwork.agent import REPEATED, budget_note, run_agent
 from patchwork.config import AgentConfig, Limits, ModelSettings
 from patchwork.context import KEEP_RECENT, MARK, fit
 from patchwork.model import ContextOverflow, LlamaServer, ReplayModel
@@ -99,3 +99,16 @@ def test_wrong_model_is_detected():
     server.s = ModelSettings(context_length=4096, name="other")
     with pytest.raises(InfraError, match="server runs 'real'"):
         server.verify()
+
+
+def test_every_step_shows_the_budget_and_the_last_ones_ask_to_finish():
+    assert budget_note(5, 40) == "\n[step 5 of 40]"
+    assert "call submit now" not in budget_note(29, 40)
+    assert "Only 10 left" in budget_note(30, 40)
+    assert "Half of your steps" in budget_note(20, 40)
+
+
+def test_a_repeated_call_with_the_same_result_is_pointed_out(memory):
+    _, events = go(memory, [LS, LS, LS, SUBMIT], answers={"ls": "a.py"})
+    outputs = [e["calls"][0]["output"] for e in events if e["type"] == "step"]
+    assert [REPEATED in o for o in outputs] == [False, True, True, False]
