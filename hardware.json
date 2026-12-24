@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "detected_on": "2026-12-24",
+  "os": "Windows 11 Home 10.0.26300",
+  "cpu": {"model": "13th Gen Intel Core i5-13420H", "cores": 8, "threads": 12, "arch": "x86_64"},
+  "ram_gb": {"total": 7.65, "free_at_detection": 0.46, "modules": "1 x 8 GB DDR 3200 MT/s", "slots": 2},
+  "gpu": {"model": "NVIDIA GeForce RTX 3050 6GB Laptop GPU", "vram_mib": 6144, "vram_free_mib": 6001, "driver": "610.91"},
+  "disk_gb": {"total": 476, "free": 10.2},
+  "software": {
+    "docker": {"version": "29.4.1", "daemon_running": false, "memory_limit": "not set (no .wslconfig; WSL default applies)", "data_disk_gb": 23.8},
+    "wsl": 2,
+    "git": "2.43.0.windows.1",
+    "python": "3.10.11",
+    "python_3_11_plus": null,
+    "uv": "installed",
+    "ripgrep": null,
+    "make": null,
+    "ollama": "installed"
+  },
+  "unattended_hours_per_day": {"value": 8, "source": "default from the prompt; not confirmed by the owner"}
+}

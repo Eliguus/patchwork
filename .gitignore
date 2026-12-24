@@ -1,0 +1,25 @@
+# Documentation stays local, by the owner's rule.
+*.md
+docs/
+
+# Secrets
+.env
+*.pem
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+
+# Run data: large, published separately with checksums
+/data/
+/runs/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.gguf
