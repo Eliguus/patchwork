@@ -7,7 +7,7 @@ import pytest
 from patchwork.agent import REPEATED, TOO_LATE, budget_note, run_agent
 from patchwork.config import AgentConfig, Limits, ModelSettings
 from patchwork.context import KEEP_RECENT, MARK, fit
-from patchwork.model import ContextOverflow, LlamaServer, ReplayModel
+from patchwork.model import ContextOverflow, LlamaServer, ReplayModel, WallClockLimit
 from patchwork.sandbox import InfraError
 
 LS = {"calls": [{"name": "bash", "args": {"command": "ls"}}]}
@@ -38,6 +38,36 @@ def test_step_token_and_wall_limits(memory):
     ticks = iter(range(0, 10_000, 100))
     out, _ = go(memory, [LS] * 9, clock=lambda: next(ticks), max_wall_seconds=250)
     assert out.status == "limit_wall"
+
+
+def test_a_reply_after_the_deadline_cannot_submit(memory):
+    ticks = iter([0, 0, 2, 2])
+    out, events = go(memory, [SUBMIT], clock=lambda: next(ticks), max_wall_seconds=1)
+    assert out.status == "limit_wall" and out.tokens > 0
+    assert all(event["type"] != "step" for event in events)
+
+
+def test_expired_model_deadline_never_makes_a_request(monkeypatch):
+    model = LlamaServer(ModelSettings())
+    model.set_deadline(2)
+    monkeypatch.setattr("patchwork.model.time.monotonic", lambda: 3)
+    with pytest.raises(WallClockLimit):
+        model._call("/props")
+
+
+def test_model_request_timeout_uses_the_remaining_agent_budget(monkeypatch):
+    model = LlamaServer(ModelSettings())
+    model.set_deadline(2)
+    ticks = iter([1, 3])
+    monkeypatch.setattr("patchwork.model.time.monotonic", lambda: next(ticks))
+
+    def stalled(request, timeout):
+        assert timeout == 1
+        raise TimeoutError("deadline")
+
+    monkeypatch.setattr("patchwork.model.urllib.request.urlopen", stalled)
+    with pytest.raises(WallClockLimit):
+        model._call("/props")
 
 
 def test_reply_without_tool_call_is_counted_and_answered(memory):

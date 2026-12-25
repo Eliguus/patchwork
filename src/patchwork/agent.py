@@ -10,7 +10,7 @@ from typing import Any
 
 from .config import AgentConfig, prompt_text
 from .context import fit
-from .model import ContextOverflow, Model
+from .model import ContextOverflow, Model, WallClockLimit
 from .sandbox import Sandbox
 from .tools import Toolbox
 
@@ -83,6 +83,8 @@ def run_agent(config: AgentConfig, model: Model, sandbox: Sandbox, issue: str,
     """Run one trajectory. ``record`` receives each step as soon as it is finished."""
     tools, limits, out = Toolbox(config, sandbox), config.limits, Outcome("limit_steps")
     messages, started = first_messages(issue, interface), clock()
+    if set_deadline := getattr(model, "set_deadline", None):
+        set_deadline(started + limits.max_wall_seconds)
     record({"type": "start", "messages": messages, "tools": tools.schemas})
     usable = model.context_length - model.max_completion_tokens
     seen: dict[tuple[str, str], str] = {}
@@ -94,16 +96,22 @@ def run_agent(config: AgentConfig, model: Model, sandbox: Sandbox, issue: str,
         if out.tokens >= limits.max_tokens:
             out.status = "limit_tokens"
             break
-        if config.has("d"):
-            fit(messages, lambda: model.count(messages, tools.schemas), usable)
         try:
+            if config.has("d"):
+                fit(messages, lambda: model.count(messages, tools.schemas), usable)
             reply = model.complete(messages, tools.schemas, seed + out.steps)
+        except WallClockLimit:
+            out.status = "limit_wall"
+            break
         except ContextOverflow:
             out.status = "limit_context"
             break
         out.steps += 1
         out.prompt_tokens += reply.prompt_tokens
         out.completion_tokens += reply.completion_tokens
+        if clock() - started >= limits.max_wall_seconds:
+            out.status = "limit_wall"
+            break
         assistant: dict[str, Any] = {"role": "assistant", "content": reply.content}
         if reply.tool_calls:
             assistant["tool_calls"] = [readable(c) for c in reply.tool_calls]
@@ -111,6 +119,9 @@ def run_agent(config: AgentConfig, model: Model, sandbox: Sandbox, issue: str,
 
         results = []
         for call in reply.tool_calls:
+            if clock() - started >= limits.max_wall_seconds:
+                out.status = "limit_wall"
+                break
             name = call["function"]["name"]
             if out.steps > limits.max_steps - FINAL_STEPS and name not in FINISHING:
                 output, ok = TOO_LATE, True
@@ -135,6 +146,9 @@ def run_agent(config: AgentConfig, model: Model, sandbox: Sandbox, issue: str,
                 "prompt_tokens": reply.prompt_tokens,
                 "completion_tokens": reply.completion_tokens,
                 "elapsed": round(clock() - started, 2)})
+        if out.status == "limit_wall" or clock() - started >= limits.max_wall_seconds:
+            out.status = "limit_wall"
+            break
         if tools.submitted:
             out.status = "submitted"
             break

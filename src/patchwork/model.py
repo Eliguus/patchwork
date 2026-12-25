@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -16,6 +17,10 @@ from .sandbox import InfraError
 
 class ContextOverflow(Exception):
     """The prompt does not fit. Raised before the call, so nothing is silently cut off."""
+
+
+class WallClockLimit(Exception):
+    """The agent's deadline expired while counting tokens or waiting on a model."""
 
 
 @dataclass
@@ -53,8 +58,18 @@ class LlamaServer:
         self.s = settings
         self.context_length = settings.context_length
         self.max_completion_tokens = settings.max_completion_tokens
+        self.deadline: float | None = None
+
+    def set_deadline(self, deadline: float) -> None:
+        """Bound every model HTTP operation by the agent's absolute monotonic deadline."""
+        self.deadline = deadline
 
     def _call(self, path: str, body: dict | None = None, timeout: int = 900) -> Any:
+        if self.deadline is not None:
+            remaining = self.deadline - time.monotonic()
+            if remaining <= 0:
+                raise WallClockLimit("agent deadline expired before the model request")
+            timeout = min(timeout, remaining)
         data = None if body is None else json.dumps(body).encode()
         request = urllib.request.Request(self.s.url + path, data,
                                          {"Content-Type": "application/json"})
@@ -64,6 +79,8 @@ class LlamaServer:
         except urllib.error.HTTPError as e:
             raise InfraError(f"model server {path}: {e.code} {e.read()[:300]!r}") from e
         except (OSError, json.JSONDecodeError) as e:
+            if self.deadline is not None and time.monotonic() >= self.deadline:
+                raise WallClockLimit("agent deadline expired during the model request") from e
             raise InfraError(f"model server {path}: {e}") from e
 
     def _body(self, messages: list[dict], tools: list[dict]) -> dict[str, Any]:
