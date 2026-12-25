@@ -3,6 +3,8 @@
 import importlib.util
 import json
 import os
+import shutil
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -72,3 +74,22 @@ def test_ram_move_verifies_copy_before_releasing_original(tmp_path, monkeypatch,
         assert original.read_bytes() == content
         assert not (state / "root-before-ram.qcow2").exists()
         assert json.loads((state / "manifest.json").read_text())["storage_backend"] == "tmpfs"
+
+
+@pytest.mark.skipif(not shutil.which("qemu-io"), reason="optional QEMU storage tools")
+def test_restore_preserves_real_guest_blocks(tmp_path, monkeypatch):
+    state, ram = tmp_path / "guest", tmp_path / "temporary.qcow2"
+    state.mkdir()
+    monkeypatch.setattr(vm, "STATE", state)
+    monkeypatch.setattr(vm, "RAM_DISK", ram)
+    subprocess.run(["qemu-img", "create", "-f", "qcow2", str(ram), "16M"], check=True)
+    subprocess.run(["qemu-io", "-f", "qcow2", "-c", "write -P 0xa5 1048576 65536",
+                    str(ram)], check=True)
+    (state / "root.qcow2").symlink_to(ram)
+    (state / "manifest.json").write_text(json.dumps({"storage_backend": "tmpfs"}))
+    vm.restore_disk()
+    disk = state / "root.qcow2"
+    assert disk.is_file() and not disk.is_symlink() and not ram.exists()
+    subprocess.run(["qemu-io", "-f", "qcow2", "-c", "read -P 0xa5 1048576 65536",
+                    str(disk)], check=True)
+    assert json.loads((state / "manifest.json").read_text())["storage_backend"] == "file"
