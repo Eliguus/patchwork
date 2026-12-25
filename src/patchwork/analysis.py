@@ -64,16 +64,22 @@ def agent_table(store: Store, name: str) -> list[dict[str, Any]]:
     for agent in dict.fromkeys(r["agent"] for r in sorted(rows, key=lambda r: r["agent"])):
         mine = [r for r in rows if r["agent"] == agent]
         solved = sum(r["resolved"] for r in mine)
-        tokens = sum(r["tokens"] or 0 for r in mine)
+        coverage = {key: sum(r[key] is not None for r in mine)
+                    for key in ("tokens", "seconds", "bad_calls")}
+        totals = {key: sum(r[key] for r in mine) if count == len(mine) else None
+                  for key, count in coverage.items()}
+        tokens, seconds = totals["tokens"], totals["seconds"]
         reasons: dict[str, int] = {}
         for r in mine:
             reasons[r["reason"]] = reasons.get(r["reason"], 0) + 1
         table.append({
             "agent": agent, "runs": len(mine), "resolved": solved,
-            "rate": solved / len(mine), "tokens_per_run": tokens / len(mine),
-            "tokens_per_resolved": tokens / solved if solved else None,
-            "minutes_per_run": sum(r["seconds"] or 0 for r in mine) / len(mine) / 60,
-            "bad_calls": sum(r["bad_calls"] or 0 for r in mine), "reasons": reasons})
+            "rate": solved / len(mine),
+            "tokens_per_run": tokens / len(mine) if tokens is not None else None,
+            "tokens_per_resolved": tokens / solved if solved and tokens is not None else None,
+            "minutes_per_run": seconds / len(mine) / 60 if seconds is not None else None,
+            "bad_calls": totals["bad_calls"], "measurement_coverage": coverage,
+            "reasons": reasons})
     return table
 
 
@@ -130,7 +136,9 @@ def export(store: Store, name: str, plan: Plan) -> dict[str, Any]:
         "name": name, "created": exp["created"], "provenance": json.loads(exp["provenance"]),
         "complete": len(done) == len(queued), "done": len(done), "queued": len(queued),
         "infra_failures": store.infra_count(name), "agents": agent_table(store, name),
-        "hours": sum(r["seconds"] or 0 for r in done) / 3600, "alpha": plan.alpha,
+        "hours": (sum(r["seconds"] for r in done) / 3600
+                  if all(r["seconds"] is not None for r in done) else None),
+        "time_measured_runs": sum(r["seconds"] is not None for r in done), "alpha": plan.alpha,
         "mde_method": "paired_t_approximation", "mde_note": MDE_NOTE,
         "data_sha256": digest([[r["task"], r["agent"], r["repeat"], r["resolved"], r["tokens"]]
                                for r in done]), "effects": {}, "kind": "descriptive"}

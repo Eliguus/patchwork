@@ -86,7 +86,7 @@ def _esc(value: Any) -> str:
 
 def _num(value: float | None, digits: int = 0, sign: bool = False) -> str:
     if value is None or value != value:
-        return "n/a"
+        return "TBD"
     return f"{value:{'+' if sign else ''},.{digits}f}"
 
 
@@ -133,6 +133,12 @@ def effect_chart(effects: list[dict[str, Any]]) -> str:
 
 def scatter(agents: list[dict[str, Any]]) -> str:
     """Tokens per run against resolve rate, one labelled dot per agent."""
+    missing = len([a for a in agents if a["tokens_per_run"] is None])
+    agents = [a for a in agents if a["tokens_per_run"] is not None]
+    notice = (f"<p>{missing} configuration(s) omitted: token measurements are incomplete.</p>"
+              if missing else "")
+    if not agents:
+        return notice
     width, height, left, bottom = 860, 360, 60, 50
     top = max(a["tokens_per_run"] for a in agents) or 1.0
     size = 10 ** math.floor(math.log10(top / 4))
@@ -170,7 +176,7 @@ def scatter(agents: list[dict[str, Any]]) -> str:
                      f'r="14" fill="transparent" tabindex="0" data-tip="{_esc(tip)}"/>')
     parts.append(f'<text x="{(left + width) / 2}" y="{height - 6}" text-anchor="middle">'
                  "Tokens per run (left is cheaper). Vertical: tasks resolved</text></svg>")
-    return "".join(parts)
+    return notice + "".join(parts)
 
 
 def _effects_table(result: dict[str, Any]) -> str:
@@ -195,10 +201,13 @@ def _effects_table(result: dict[str, Any]) -> str:
 
 def _agents_table(agents: list[dict[str, Any]]) -> str:
     head = ("Agent", "Runs", "Resolved", "Rate", "Tokens per run", "Tokens per resolved task",
-            "Minutes per run")
+            "Minutes per run", "Token coverage", "Time coverage")
     rows = "".join("<tr>" + "".join(f"<td>{_esc(c)}</td>" for c in (
         a["agent"], a["runs"], a["resolved"], f"{a['rate']:.0%}", _num(a["tokens_per_run"]),
-        _num(a["tokens_per_resolved"]), _num(a["minutes_per_run"], 1))) + "</tr>" for a in agents)
+        _num(a["tokens_per_resolved"]) if a["resolved"] else "n/a",
+        _num(a["minutes_per_run"], 1),
+        f"{a['measurement_coverage']['tokens']}/{a['runs']}",
+        f"{a['measurement_coverage']['seconds']}/{a['runs']}")) + "</tr>" for a in agents)
     return ("<table><thead><tr>" + "".join(f"<th>{h}</th>" for h in head)
             + f"</tr></thead><tbody>{rows}</tbody></table>")
 
@@ -299,7 +308,8 @@ def build(store: Store, name: str, plan: Plan, note: str = "") -> str:
     facts = {
         "Experiment": r["name"], "Evidence scope": r["evidence_scope"],
         "Runs": f"{r['done']} of {r['queued']}",
-        "Agent time": f"{r['hours']:.1f} hours",
+        "Agent time": f"{_num(r['hours'], 1)} hours",
+        "Time coverage": f"{r['time_measured_runs']}/{r['done']} completed runs",
         "Infrastructure failures": r["infra_failures"], "Model": model["name"] or "not recorded",
         "Weights SHA-256": model["weights_sha256"] or "not recorded",
         "Context length": model["context_length"], "Temperature": model["temperature"],

@@ -188,6 +188,46 @@ def test_unfinished_experiment_gives_no_conclusion(setup):
     assert "not finished" in build(store, "e", PLAN)
 
 
+@pytest.mark.parametrize("missing", ["some", "all"])
+def test_unknown_costs_remain_unknown_in_exports_and_reports(setup, tmp_path, missing):
+    from argparse import Namespace
+
+    from patchwork.lab import results
+
+    start, store, _ = setup
+    start(max_runs=5)
+    where = "" if missing == "all" else " WHERE id=(SELECT MIN(id) FROM runs)"
+    store.db.execute("UPDATE runs SET tokens=NULL, seconds=NULL, bad_calls=NULL" + where)
+    data = export(store, "e", PLAN)
+    assert data["hours"] is None
+    assert data["time_measured_runs"] == (0 if missing == "all" else 4)
+    affected = [a for a in data["agents"]
+                if a["measurement_coverage"]["tokens"] < a["runs"]]
+    assert affected
+    for a in affected:
+        assert a["tokens_per_run"] is a["tokens_per_resolved"] is None
+        assert a["minutes_per_run"] is a["bad_calls"] is None
+    page = build(store, "e", PLAN)
+    assert "TBD" in page and "omitted: token measurements are incomplete" in page
+    assert "Token coverage" in page and "Time coverage" in page
+    output = tmp_path / "RESULTS.md"
+    results(Namespace(store=store.root, plan="experiments/analysis_plan.yaml", output=output))
+    text = output.read_text()
+    assert "TBD" in text and "Token coverage" in text and "Time coverage" in text
+
+
+def test_measured_zero_costs_are_not_missing(setup):
+    start, store, _ = setup
+    start(max_runs=5)
+    store.db.execute("UPDATE runs SET tokens=0, seconds=0, bad_calls=0")
+    data = export(store, "e", PLAN)
+    assert data["hours"] == 0 and data["time_measured_runs"] == 5
+    for a in data["agents"]:
+        assert a["tokens_per_run"] == a["minutes_per_run"] == a["bad_calls"] == 0
+        assert a["measurement_coverage"]["tokens"] == a["runs"]
+    assert "omitted: token measurements" not in build(store, "e", PLAN)
+
+
 def test_dev_task_data_never_becomes_a_confirmatory_result(setup):
     start, store, _ = setup
     start()
