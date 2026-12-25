@@ -79,7 +79,7 @@ def grade(box: Sandbox, task: Task, diff: str, timeout: int = 1200) -> Grade:
     results = parse_results(run.output)
     fixed = sum(results.get(t) in _GOOD for t in task.fail_to_pass)
     broken = sum(results.get(t) not in _GOOD for t in task.pass_to_pass)
-    resolved = fixed == to_fix > 0 and broken == 0
+    resolved = not run.timed_out and fixed == to_fix > 0 and broken == 0
     if resolved:
         reason = "resolved"
     elif run.timed_out:
