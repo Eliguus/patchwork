@@ -1,0 +1,19 @@
+{
+  "release": "b13683",
+  "assets": [
+    {
+      "name": "llama-b13683-bin-ubuntu-cuda-12.8-x64.tar.gz",
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13683/llama-b13683-bin-ubuntu-cuda-12.8-x64.tar.gz",
+      "size_bytes": 244420169,
+      "sha256": "433ecf5a3739a999b839bcaac7cc12618254d7c436313d3fa7afe3645cfac84d",
+      "published_digest": "sha256:433ecf5a3739a999b839bcaac7cc12618254d7c436313d3fa7afe3645cfac84d"
+    },
+    {
+      "name": "cudart-llama-b13683-bin-ubuntu-cuda-12.8-x64.tar.gz",
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13683/cudart-llama-b13683-bin-ubuntu-cuda-12.8-x64.tar.gz",
+      "size_bytes": 594379726,
+      "sha256": "4263b9acd889cbb0adb9a2702fd9ae62f8a88d7cf83ff03d422794cf04d8f35d",
+      "published_digest": "sha256:4263b9acd889cbb0adb9a2702fd9ae62f8a88d7cf83ff03d422794cf04d8f35d"
+    }
+  ]
+}

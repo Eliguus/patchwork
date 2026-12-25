@@ -1,0 +1,25 @@
+# Development-only feasibility candidate. No main or holdout runs are authorized here.
+name: m0-a40-27b-pilot
+tasks: experiments/tasks/m0-a40.json
+repeats: 1
+order_seed: 20261225
+limits:
+  max_steps: 40
+  max_tokens: 800000
+  max_wall_seconds: 1800
+model:
+  kind: llama-server
+  name: Qwen3.5-27B-Q4_K_M
+  weights_sha256: 84b5f7f112156d63836a01a69dc3f11a6ba63b10a23b8ca7a7efaf52d5a2d806
+  server_version: b13683-d5805a310
+  context_length: 32768
+  max_completion_tokens: 4096
+  thinking: true
+  temperature: 0.6
+  top_p: 0.95
+  top_k: 20
+  min_p: 0.0
+  parallel_slots: 1
+agents:
+  - {name: none, factors: ""}
+  - {name: abcd, factors: abcd}

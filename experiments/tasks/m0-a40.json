@@ -1,0 +1,10 @@
+{
+ "note": "Development only: reuse the three existing M0 tuning tasks; no main or holdout selection.",
+ "count": 3,
+ "sha256": "80d2daa447a09965c017296d2d87554975581544f06a31d7f68e792a8791d735",
+ "tasks": {
+  "BerriAI__litellm-16550": "d3b79abde440fcd34103021465dbfe281a1159b926cb927bff0240abb13d8ef3",
+  "nolar__kopf-1225": "64ed8c9e2102c6863f3a5d8b1673b9bb53eda1d44fdcb2424ac75717e6ed315b",
+  "python-markdown__markdown-1587": "298baf927d73f46ad7afed6263de86a2301568115c89c09d1d0117057d4014da"
+ }
+}
