@@ -26,7 +26,8 @@ def sample() -> dict:
     try:
         stats = dict(line.split() for line in (root / "memory.stat").read_text().splitlines())
         row["memory_breakdown"] = {k: int(stats[k]) for k in (
-            "anon", "file", "inactive_file", "file_dirty", "file_writeback") if k in stats}
+            "anon", "file", "inactive_file", "file_dirty", "file_writeback", "shmem")
+                                  if k in stats}
     except (OSError, ValueError):
         row["memory_breakdown"] = {}
     try:

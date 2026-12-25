@@ -107,8 +107,19 @@
         "previous_virtual_bytes": 10737418240,
         "virtual_bytes": 17179869184,
         "reason": "grow-only operator action; no running container"
+      },
+      {
+        "at": "2026-12-25T12:20:46.922655+00:00",
+        "action": "verified cache move to tmpfs",
+        "sha256_before_and_after": "731f2834219b076217442ca667881c1cc52d247a6b14f76367056752fb6bacc0",
+        "persistent_bytes_reclaimed": 9297166336,
+        "note": "Only VM cache is volatile; results, datasets and models remain on disk."
       }
     ],
+    "storage_backend": "tmpfs",
+    "temporary_cache_path": "/dev/shm/patchwork-docker-vm/root.qcow2",
+    "ram_reserve_gib": 8,
+    "temporary_cache_is_disposable": true,
     "guest": {
       "ServerVersion": "29.4.1",
       "KernelVersion": "6.8.0-155-generic",

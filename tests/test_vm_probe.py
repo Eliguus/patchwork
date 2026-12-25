@@ -49,3 +49,14 @@ def test_resume_keeps_finished_prefix_and_original_deadline():
     record = {"deadline_at": "2026-12-25T17:11:12+00:00"}
     assert probe.remaining_seconds(record, datetime(2026, 12, 25, 12, 11, 12, tzinfo=UTC)) == 18000
     assert probe.remaining_seconds(record, datetime(2026, 12, 25, 17, 12, 12, tzinfo=UTC)) == -60
+
+
+def test_temporary_cache_has_a_real_ram_reserve(monkeypatch):
+    import patchwork.hardware
+
+    monkeypatch.setattr(probe, "storage_backend", lambda: "tmpfs")
+    monkeypatch.setattr(patchwork.hardware, "free_memory_gb", lambda: 7.9)
+    with pytest.raises(RuntimeError, match="eight GiB"):
+        probe.check_ram_reserve()
+    monkeypatch.setattr(patchwork.hardware, "free_memory_gb", lambda: 9)
+    assert probe.check_ram_reserve() == 9

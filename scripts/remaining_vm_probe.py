@@ -62,6 +62,24 @@ def remaining_seconds(record: dict, now: datetime) -> float:
     return (datetime.fromisoformat(record["deadline_at"]) - now).total_seconds()
 
 
+def storage_backend() -> str:
+    """Physical cache placement changes resource accounting, not the agent's filesystem."""
+    return json.loads((ROOT / "data/docker-vm/manifest.json").read_text()).get(
+        "storage_backend", "file")
+
+
+def check_ram_reserve() -> float | None:
+    """Bound the disposable RAM cache as well as the persistent-disk reserve."""
+    if storage_backend() != "tmpfs":
+        return None
+    from patchwork.hardware import free_memory_gb
+
+    available = free_memory_gb()
+    if available < 8:
+        raise RuntimeError("stopped to preserve eight GiB of estimated available RAM")
+    return available
+
+
 def release_image(image: str, pinned: str, execute) -> None:
     """Removing the final tag may already delete its digest reference as well."""
     for reference in (image, pinned):
@@ -89,6 +107,7 @@ def ready(resume: bool = False) -> dict[str, dict]:
     LlamaServer(exp.agent("none").model).verify()
     if shutil.disk_usage(ROOT).free < RESERVE:
         raise RuntimeError("five-GiB host disk reserve unavailable")
+    check_ram_reserve()
     images = json.loads((ROOT / "data/m0-vm-registry-image-budgets.json").read_text())
     return {x["task"]: x for x in images["images"]}
 
@@ -169,9 +188,12 @@ def main() -> None:
             try:
                 while child.poll() is None:
                     free = shutil.disk_usage(ROOT).free
+                    available_ram = check_ram_reserve()
                     stat = (ROOT / "data/docker-vm/root.qcow2").stat()
                     disk.write(json.dumps({"recorded_at": datetime.now(UTC).isoformat(),
                                            "phase": phase, "host_free_bytes": free,
+                                           "storage_backend": storage_backend(),
+                                           "estimated_available_ram_gib": available_ram,
                                            "vm_overlay_allocated_bytes": stat.st_blocks * 512,
                                            "vm_overlay_file_bytes": stat.st_size}) + "\n")
                     if free < RESERVE:

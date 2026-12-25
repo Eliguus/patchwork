@@ -11,6 +11,7 @@ import hashlib
 import json
 import shutil
 import subprocess
+import time
 import urllib.error
 import urllib.request
 from datetime import UTC, datetime
@@ -22,6 +23,7 @@ IMAGE_URL = "https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg
 DOCKER_ARCHIVE = ROOT / "data/docker/29.4.1/docker-29.4.1.tgz"
 DOCKER_SHA = "0fb3d2b72414ab862d68517f0b17b78c93c149d1c5c461acb969aacde1a2189d"
 PORT = 23750
+RAM_DISK = Path("/dev/shm/patchwork-docker-vm/root.qcow2")
 
 
 def guest_packages() -> list[dict]:
@@ -194,10 +196,96 @@ def resize(disk_gib: int) -> None:
     print(f"Guest disk expanded to {disk_gib} GiB; verify guest filesystem growth after boot.")
 
 
+def ramdisk() -> None:
+    """Move only the offline disposable guest cache to checked temporary RAM storage."""
+    from patchwork.hardware import free_memory_gb
+
+    require_offline()
+    disk = STATE / "root.qcow2"
+    if disk.is_symlink() or RAM_DISK.exists():
+        raise RuntimeError("a RAM cache already exists; inspect it before changing storage")
+    needed = disk.stat().st_size
+    if free_memory_gb() < needed / 1024**3 + 8:
+        raise RuntimeError("insufficient RAM to copy the cache and retain eight GiB")
+    RAM_DISK.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if shutil.disk_usage(RAM_DISK.parent).free < needed + 512 * 1024**2:
+        raise RuntimeError("insufficient temporary shared-memory space")
+    partial = RAM_DISK.with_suffix(".partial")
+    if partial.exists():
+        raise RuntimeError("a partial cache exists; inspect it before retrying")
+    copy = subprocess.Popen(["cp", "--sparse=always", str(disk), str(partial)])
+    try:
+        deadline = time.monotonic() + 180
+        while copy.poll() is None:
+            if free_memory_gb() < 8 or time.monotonic() >= deadline:
+                raise RuntimeError("cache copy stopped to retain RAM or its time bound")
+            time.sleep(0.5)
+        if copy.returncode:
+            raise RuntimeError("RAM cache copy failed; original disk retained")
+        original_hash = file_hash(disk)
+        if file_hash(partial) != original_hash or free_memory_gb() < 8:
+            raise RuntimeError("cache verification failed; original disk retained")
+        partial.rename(RAM_DISK)
+    finally:
+        if copy.poll() is None:
+            copy.terminate()
+            copy.wait(timeout=10)
+        if partial.exists():
+            partial.unlink()
+    manifest_path = STATE / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    backup = STATE / "root-before-ram.qcow2"
+    if backup.exists():
+        raise RuntimeError("an earlier persistent cache backup exists; original retained")
+    allocated = disk.stat().st_blocks * 512
+    disk.rename(backup)
+    try:
+        disk.symlink_to(RAM_DISK)
+    except BaseException:
+        backup.rename(disk)
+        raise
+    manifest.update(storage_backend="tmpfs", temporary_cache_path=str(RAM_DISK),
+                    ram_reserve_gib=8, temporary_cache_is_disposable=True)
+    manifest.setdefault("storage_history", []).append({
+        "at": datetime.now(UTC).isoformat(), "action": "verified cache move to tmpfs",
+        "sha256_before_and_after": original_hash, "persistent_bytes_reclaimed": allocated,
+        "note": "Only VM cache is volatile; results, datasets and models remain on disk."})
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+    backup.unlink()  # only after the full copy matches and the new path is recorded
+    print("Verified RAM cache activated; original persistent cache allocation reclaimed.")
+
+
+def restore_disk() -> None:
+    """Flatten the offline temporary cache back to disk, checking guest-visible equality."""
+    require_offline()
+    disk = STATE / "root.qcow2"
+    if not disk.is_symlink() or disk.resolve() != RAM_DISK:
+        raise RuntimeError("the active guest disk is not our temporary RAM cache")
+    if shutil.disk_usage(STATE).free < RAM_DISK.stat().st_blocks * 512 + 5 * 1024**3:
+        raise RuntimeError("clean the experiment image cache before restoring disk storage")
+    restored = STATE / "root-restored.qcow2"
+    if restored.exists():
+        raise RuntimeError("a restoration file already exists; inspect it first")
+    run("qemu-img", "convert", "-O", "qcow2", str(disk), str(restored))
+    run("qemu-img", "compare", "-f", "qcow2", "-F", "qcow2", str(disk), str(restored))
+    disk.unlink()  # this removes only the symlink
+    restored.rename(disk)
+    RAM_DISK.unlink()
+    manifest_path = STATE / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest.update(storage_backend="file", temporary_cache_is_disposable=False)
+    manifest.pop("temporary_cache_path", None)
+    manifest.setdefault("storage_history", []).append({
+        "at": datetime.now(UTC).isoformat(), "action": "restored verified persistent disk"})
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+    print("Guest disk restored persistently with identical guest-visible contents.")
+
+
 def main() -> None:
     """Run one explicit VM setup action."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["prepare", "start", "status", "resize"])
+    parser.add_argument("action", choices=["prepare", "start", "status", "resize",
+                                         "ramdisk", "restore-disk"])
     parser.add_argument("--disk-gib", type=int, help="grow-only size for an offline guest")
     args = parser.parse_args()
     if args.action == "resize":
@@ -205,7 +293,8 @@ def main() -> None:
             parser.error("resize requires --disk-gib")
         resize(args.disk_gib)
     else:
-        {"prepare": prepare, "start": start, "status": status}[args.action]()
+        {"prepare": prepare, "start": start, "status": status,
+         "ramdisk": ramdisk, "restore-disk": restore_disk}[args.action]()
 
 
 if __name__ == "__main__":

@@ -45,3 +45,30 @@ def test_resize_never_shrinks_and_records_verified_growth(tmp_path, monkeypatch)
     assert current == manifest["disk_virtual_bytes"] == 16 * 1024**3
     assert manifest["image_sha256"] == "unchanged"
     assert manifest["storage_history"][0]["previous_virtual_bytes"] == 10 * 1024**3
+
+
+@pytest.mark.parametrize("corrupt", [False, True])
+def test_ram_move_verifies_copy_before_releasing_original(tmp_path, monkeypatch, corrupt):
+    import patchwork.hardware
+
+    state, ram = tmp_path / "guest", tmp_path / "ram" / "root.qcow2"
+    state.mkdir()
+    monkeypatch.setattr(vm, "STATE", state)
+    monkeypatch.setattr(vm, "RAM_DISK", ram)
+    monkeypatch.setattr(patchwork.hardware, "free_memory_gb", lambda: 32)
+    content = b"owned disposable cache, never a model or result"
+    original = state / "root.qcow2"
+    original.write_bytes(content)
+    (state / "manifest.json").write_text("{}")
+    if corrupt:
+        monkeypatch.setattr(vm, "file_hash", lambda p: "original" if p == original else "bad")
+        with pytest.raises(RuntimeError, match="verification failed"):
+            vm.ramdisk()
+        assert not original.is_symlink() and original.read_bytes() == content
+        assert not ram.exists() and not ram.with_suffix(".partial").exists()
+    else:
+        vm.ramdisk()
+        assert original.is_symlink() and original.resolve() == ram
+        assert original.read_bytes() == content
+        assert not (state / "root-before-ram.qcow2").exists()
+        assert json.loads((state / "manifest.json").read_text())["storage_backend"] == "tmpfs"
