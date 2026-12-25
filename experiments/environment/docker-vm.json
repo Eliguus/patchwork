@@ -1,0 +1,55 @@
+{
+  "image_url": "https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img",
+  "image_sha256": "8b30889c4dd7210ebb9a875fb57ea0a678064afcbeea2c73fc921352dacf8757",
+  "image_size_bytes": 607831552,
+  "docker_sha256": "0fb3d2b72414ab862d68517f0b17b78c93c149d1c5c461acb969aacde1a2189d",
+  "disk_virtual_bytes": 10737418240,
+  "bootstrap_iso_sha256": "c09c392c63b1d574c02e888a1d65e059f67225f2a25d38df5e330e14175084f1",
+  "guest_packages": [
+    {
+      "file": "iptables_1.8.10-3ubuntu2_amd64.deb",
+      "sha256": "d341e8ffc42ca035f5aa0fd9a798c8d2b2edb019225dc11f4dac16edf9c57840",
+      "bytes": 381328
+    },
+    {
+      "file": "libip4tc2_1.8.10-3ubuntu2_amd64.deb",
+      "sha256": "eb381f8ff0469534df3f1b146c3eb8baa6e36f8cfcdf2e3e039398322930d0a4",
+      "bytes": 23342
+    },
+    {
+      "file": "libip6tc2_1.8.10-3ubuntu2_amd64.deb",
+      "sha256": "b98b88eb6aa14a902ea1aebc3b12ddd140572545ae1fc6428cb0868c31671d05",
+      "bytes": 23732
+    },
+    {
+      "file": "libmnl0_1.0.5-2build1_amd64.deb",
+      "sha256": "5170658bf0eaf54a8c7d53061ca6b47a6cf33a83543a75fa521de7046cb7197a",
+      "bytes": 12272
+    },
+    {
+      "file": "libnetfilter-conntrack3_1.0.9-6build1_amd64.deb",
+      "sha256": "6d32a4c4618eb7d6c0d989591d28637a9acdfa86dfe22e42e9ac9cc25d882a97",
+      "bytes": 45218
+    },
+    {
+      "file": "libnfnetlink0_1.0.2-2build1_amd64.deb",
+      "sha256": "f557a287af2ca00df5dbf632c6b77d77479139ffb51c83e3de9766eb609b5d63",
+      "bytes": 14810
+    },
+    {
+      "file": "libnftnl11_1.2.6-2build1_amd64.deb",
+      "sha256": "e5bde5c9cbb95082700011f0b7ef2c0a41900b0a9fd7434f6e90448e2a7b4e50",
+      "bytes": 65986
+    },
+    {
+      "file": "libxtables12_1.8.10-3ubuntu2_amd64.deb",
+      "sha256": "c94063499d1b0b336f39607107efb7de95d52a5d4e7e6a9368a5f7308f05b714",
+      "bytes": 35704
+    }
+  ],
+  "memory_mib": 4096,
+  "vcpus": 2,
+  "accelerator": "tcg",
+  "docker_host": "tcp://127.0.0.1:23750",
+  "qemu_version": "QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.20)"
+}

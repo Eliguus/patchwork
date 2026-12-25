@@ -1,0 +1,8 @@
+{
+  "source": "https://download.docker.com/linux/static/stable/x86_64/docker-29.4.1.tgz",
+  "size_bytes": 86577041,
+  "sha256": "0fb3d2b72414ab862d68517f0b17b78c93c149d1c5c461acb969aacde1a2189d",
+  "checksum_note": "Locally recorded SHA-256; source retrieved over HTTPS, no separate published digest was supplied.",
+  "version": "Docker version 29.4.1, build 055a478",
+  "iptables_version": "iptables v1.8.10 (nf_tables)"
+}

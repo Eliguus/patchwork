@@ -93,7 +93,7 @@ def validate(a) -> None:
         and t.lines_changed <= a.max_lines and t.files_changed <= a.max_files]
     out = Path(a.output)
     results = json.loads(out.read_text()) if out.exists() else {}
-    env = DockerEnvironment()
+    env = DockerEnvironment(keep_images=a.keep_images)
     if a.only:
         chosen = [t for t in chosen if a.only in t.instance_id]
     chosen.sort(key=lambda t: (t.repo, t.instance_id))
@@ -346,7 +346,7 @@ def archive(a) -> None:
 
 def smoke(a) -> None:
     """Check Docker isolation on this machine with a real container."""
-    with closing(DockerSandbox(a.image, workdir="/", memory="256m", pids=64)) as box:
+    with closing(DockerSandbox(a.image, workdir="/", memory="256m", cpus=0.5, pids=64)) as box:
         box.exec("mkdir -p /testbed && cd /testbed && touch a")
         box.workdir = "/testbed"
         checks = {
@@ -355,6 +355,14 @@ def smoke(a) -> None:
             "memory limit": "test $(cat /sys/fs/cgroup/memory.max "
                             "/sys/fs/cgroup/memory/memory.limit_in_bytes 2>/dev/null) "
                             "-le 268435456",
+            "CPU limit": "if test -r /sys/fs/cgroup/cpu.max; then "
+                         "read quota period < /sys/fs/cgroup/cpu.max; else "
+                         "root=/sys/fs/cgroup/cpu; test -r $root/cpu.cfs_quota_us || "
+                         "root=/sys/fs/cgroup/cpu,cpuacct; "
+                         "quota=$(cat $root/cpu.cfs_quota_us); "
+                         "period=$(cat $root/cpu.cfs_period_us); fi; "
+                         "test \"$quota\" != max && test \"$quota\" -gt 0 && "
+                         "test $((quota * 2)) -le \"$period\"",
             "process limit": "test $(cat /sys/fs/cgroup/pids.max "
                              "/sys/fs/cgroup/pids/pids.max 2>/dev/null) -le 64"}
         ok = {name: box.exec(c).exit_code == 0 for name, c in checks.items()}
@@ -389,6 +397,7 @@ def main() -> None:
         pool=dict(choices=["fresh", "old"], default="fresh"), valid=dict(),
         seed=dict(type=int, default=20261224), **size)
     add("validate", validate, list=dict(), only=dict(help="part of a task id"),
+        keep_images=dict(action="store_true", help="reuse validated images for a following run"),
         times=dict(type=int, default=3),
         limit=dict(type=int), output=dict(default="experiments/validation.json"),
         min_free_gb=dict(type=float, default=5), **size)
