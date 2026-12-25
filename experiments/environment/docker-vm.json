@@ -3,7 +3,7 @@
   "image_sha256": "8b30889c4dd7210ebb9a875fb57ea0a678064afcbeea2c73fc921352dacf8757",
   "image_size_bytes": 607831552,
   "docker_sha256": "0fb3d2b72414ab862d68517f0b17b78c93c149d1c5c461acb969aacde1a2189d",
-  "disk_virtual_bytes": 10737418240,
+  "disk_virtual_bytes": 17179869184,
   "bootstrap_iso_sha256": "c09c392c63b1d574c02e888a1d65e059f67225f2a25d38df5e330e14175084f1",
   "guest_packages": [
     {
@@ -51,5 +51,13 @@
   "vcpus": 2,
   "accelerator": "tcg",
   "docker_host": "tcp://127.0.0.1:23750",
-  "qemu_version": "QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.20)"
+  "qemu_version": "QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.20)",
+  "storage_history": [
+    {
+      "at": "2026-12-25T11:47:11.480521+00:00",
+      "previous_virtual_bytes": 10737418240,
+      "virtual_bytes": 17179869184,
+      "reason": "grow-only operator action; no running container"
+    }
+  ]
 }

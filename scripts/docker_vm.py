@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import urllib.error
 import urllib.request
+from datetime import UTC, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,8 +56,16 @@ def file_hash(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def require_offline() -> None:
+    """Refuse to replace boot assets or resize a disk used by a live VM."""
+    pidfile = STATE / "qemu.pid"
+    if pidfile.exists() and Path(f"/proc/{int(pidfile.read_text())}").exists():
+        raise RuntimeError("power down the owned VM before changing its boot assets or disk")
+
+
 def prepare() -> None:
     """Download the checked Ubuntu image and create a bounded disk and seed ISO."""
+    require_offline()
     STATE.mkdir(parents=True, exist_ok=True)
     if not DOCKER_ARCHIVE.exists() or file_hash(DOCKER_ARCHIVE) != DOCKER_SHA:
         raise RuntimeError("the pinned Docker archive must exist and match its checksum")
@@ -112,7 +121,8 @@ def prepare() -> None:
         f"debs={STATE / 'debs'}")
     (STATE / "manifest.json").write_text(json.dumps({
         "image_url": IMAGE_URL, "image_sha256": expected, "image_size_bytes": image.stat().st_size,
-        "docker_sha256": DOCKER_SHA, "disk_virtual_bytes": 10 * 1024**3,
+        "docker_sha256": DOCKER_SHA, "disk_virtual_bytes": json.loads(subprocess.check_output(
+            ["qemu-img", "info", "--output=json", str(disk)], text=True))["virtual-size"],
         "bootstrap_iso_sha256": file_hash(STATE / "seed.iso"),
         "guest_packages": packages,
         "memory_mib": 4096, "vcpus": 2, "accelerator": "tcg",
@@ -155,12 +165,47 @@ def status() -> None:
     print(json.dumps(selected, indent=2))
 
 
+def resize(disk_gib: int) -> None:
+    """Grow an offline disposable guest disk, preserving its backing image and history."""
+    if disk_gib < 1:
+        raise ValueError("disk size must be a positive number of GiB")
+    require_offline()
+    disk = STATE / "root.qcow2"
+    info = json.loads(subprocess.check_output(
+        ["qemu-img", "info", "--output=json", str(disk)], text=True))
+    before, requested = info["virtual-size"], disk_gib * 1024**3
+    if requested < before:
+        raise ValueError("shrinking the guest disk is not allowed")
+    if shutil.disk_usage(STATE).free < 5 * 1024**3:
+        raise RuntimeError("five GiB of host disk reserve is required")
+    if requested > before:
+        run("qemu-img", "resize", str(disk), f"{disk_gib}G")
+    after = json.loads(subprocess.check_output(
+        ["qemu-img", "info", "--output=json", str(disk)], text=True))["virtual-size"]
+    if after != requested:
+        raise RuntimeError("the guest virtual disk did not reach the requested size")
+    manifest_path = STATE / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest.setdefault("storage_history", []).append({
+        "at": datetime.now(UTC).isoformat(), "previous_virtual_bytes": before,
+        "virtual_bytes": after, "reason": "grow-only operator action; no running container"})
+    manifest["disk_virtual_bytes"] = after
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+    print(f"Guest disk expanded to {disk_gib} GiB; verify guest filesystem growth after boot.")
+
+
 def main() -> None:
     """Run one explicit VM setup action."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["prepare", "start", "status"])
+    parser.add_argument("action", choices=["prepare", "start", "status", "resize"])
+    parser.add_argument("--disk-gib", type=int, help="grow-only size for an offline guest")
     args = parser.parse_args()
-    {"prepare": prepare, "start": start, "status": status}[args.action]()
+    if args.action == "resize":
+        if args.disk_gib is None:
+            parser.error("resize requires --disk-gib")
+        resize(args.disk_gib)
+    else:
+        {"prepare": prepare, "start": start, "status": status}[args.action]()
 
 
 if __name__ == "__main__":
