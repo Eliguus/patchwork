@@ -15,6 +15,8 @@ from .stats import Effect, compare_pair, factorial_effects
 from .store import Store
 
 OUTCOMES = {"resolved": True, "tokens": False, "seconds": False, "steps": False}
+MDE_NOTE = ("Detectable effects are paired-t approximations at 80% power, not calibrated to "
+            "the permutation test or Holm correction; they can be optimistic with few tasks.")
 
 
 @dataclass(frozen=True)
@@ -103,6 +105,21 @@ def pair(store: Store, name: str, a: str, b: str, plan: Plan) -> dict[str, Effec
     return result
 
 
+def evidence_scope(name: str, provenance: dict[str, Any]) -> str:
+    """Identify legacy dev runs without changing their immutable queue fingerprints."""
+    declared = provenance.get("evidence_scope")
+    if declared:
+        return str(declared)
+    path = str(provenance.get("tasks_file", "")).replace("\\", "/")
+    if (name.startswith(("m0-", "dev-")) or Path(path).name.startswith("dev")
+            or path.startswith("data/sweep/")):
+        return "development"
+    models = provenance.get("models", {})
+    if models and all(m.get("kind") == "replay" for m in models.values()):
+        return "demo"
+    return "comparison"
+
+
 def export(store: Store, name: str, plan: Plan) -> dict[str, Any]:
     """Everything the report and the results table show, as plain data."""
     exp = store.db.execute("SELECT * FROM experiments WHERE name=?", (name,)).fetchone()
@@ -114,9 +131,11 @@ def export(store: Store, name: str, plan: Plan) -> dict[str, Any]:
         "complete": len(done) == len(queued), "done": len(done), "queued": len(queued),
         "infra_failures": store.infra_count(name), "agents": agent_table(store, name),
         "hours": sum(r["seconds"] or 0 for r in done) / 3600, "alpha": plan.alpha,
+        "mde_method": "paired_t_approximation", "mde_note": MDE_NOTE,
         "data_sha256": digest([[r["task"], r["agent"], r["repeat"], r["resolved"], r["tokens"]]
                                for r in done]), "effects": {}, "kind": "descriptive"}
-    if not result["complete"]:
+    result["evidence_scope"] = evidence_scope(name, result["provenance"])
+    if not result["complete"] or result["evidence_scope"] == "development":
         return result
     names = list(dict.fromkeys(r["agent"] for r in queued))
     try:

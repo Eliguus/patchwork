@@ -81,7 +81,7 @@ def _compare(a: argparse.Namespace) -> int:
     exp = replace(exp, repeats=a.repeats or exp.repeats)
     tasks = read_list(exp.tasks, load_tasks(a.task_data))
     print(advice(len(tasks), exp.repeats, a.gain, a.baseline, a.spread, a.minutes,
-                 a.hours_per_day, plan.alpha))
+                 a.hours_per_day, plan.alpha, a.disk_gb))
     if not a.yes:
         print("\nNothing was run. Add --yes to start.")
         return 0
@@ -153,6 +153,7 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("--spread", type=float, default=2.5, help="how much task difficulty varies, "
                    "on the log-odds scale; measure it with repeats")
     c.add_argument("--minutes", type=float, help="measured minutes per run")
+    c.add_argument("--disk-gb", type=float, help="measured peak disk needed, in GiB")
     c.add_argument("--hours-per-day", type=float, default=8)
     c.add_argument("--yes", action="store_true", help="start the runs")
     c.add_argument("--task-data", default="data/tasks.jsonl")

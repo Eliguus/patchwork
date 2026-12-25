@@ -188,7 +188,7 @@ def _effects_table(result: dict[str, Any]) -> str:
             rows.append("<tr>" + "".join(f"<td>{_esc(c)}</td>" for c in cells) + "</tr>")
     head = ("Change", "Outcome", "Effect", "95% interval" if result["alpha"] == 0.05
             else "Interval", "p" if result["kind"] == "pair" else "Adjusted p",
-            "Smallest detectable", "Verdict")
+            "Approx. smallest detectable", "Verdict")
     return ("<table><thead><tr>" + "".join(f"<th>{h}</th>" for h in head)
             + "</tr></thead><tbody>" + "".join(rows) + "</tbody></table>")
 
@@ -218,6 +218,10 @@ def _reasons_table(agents: list[dict[str, Any]]) -> str:
 
 
 def _summary(result: dict[str, Any]) -> str:
+    if result["evidence_scope"] == "development":
+        return ("Development data only. These runs were used for feasibility checks or tuning; "
+                "they are not evidence of an improvement on main or holdout tasks. "
+                "Only descriptive measurements are shown.")
     if not result["complete"]:
         return (f"This experiment is not finished: {result['done']} of {result['queued']} runs. "
                 "No conclusions are shown until it is.")
@@ -275,7 +279,8 @@ def build(store: Store, name: str, plan: Plan, note: str = "") -> str:
                     f'<div class="card">{effect_chart(r["effects"]["resolved"])}</div>'
                     '<p class="note">Dots are estimates and lines are intervals. An interval that '
                     "touches or crosses 0 means the direction is not certain.</p>"
-                    f'<div class="card">{_effects_table(r)}</div>')
+                    f'<div class="card">{_effects_table(r)}</div>'
+                    f'<p class="note">{_esc(r["mde_note"])}</p>')
         if r["kind"] == "factorial":
             body.append(
                 '<p class="note">Each factor is on in half of the eight configurations. This '
@@ -292,7 +297,8 @@ def build(store: Store, name: str, plan: Plan, note: str = "") -> str:
         '<button id="next">Next</button><span id="where" class="note"></span></div>'
         '<div id="view"></div></div>')
     facts = {
-        "Experiment": r["name"], "Runs": f"{r['done']} of {r['queued']}",
+        "Experiment": r["name"], "Evidence scope": r["evidence_scope"],
+        "Runs": f"{r['done']} of {r['queued']}",
         "Agent time": f"{r['hours']:.1f} hours",
         "Infrastructure failures": r["infra_failures"], "Model": model["name"] or "not recorded",
         "Weights SHA-256": model["weights_sha256"] or "not recorded",

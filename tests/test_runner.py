@@ -170,10 +170,14 @@ def test_pair_verdict_and_report(setup):
     assert "b compared with none: BETTER" in text
     assert "WORSE" in verdict_text(store, "e", "b", "none", PLAN)
     data = export(store, "e", PLAN)
+    assert data["mde_method"] == "paired_t_approximation"
+    assert "not calibrated" in data["mde_note"]
+    assert "paired-t approximations" in text
     assert data["effects"]["tokens"][0]["verdict"] == "better"  # fewer tokens
     page = build(store, "e", PLAN)
     assert "alert(1)" not in page and "http://" not in page and "https://" not in page
     assert "Answer: better" in page
+    assert "not calibrated" in page and "Approx. smallest detectable" in page
 
 
 def test_unfinished_experiment_gives_no_conclusion(setup):
@@ -182,6 +186,23 @@ def test_unfinished_experiment_gives_no_conclusion(setup):
     with pytest.raises(ValueError, match="missing"):
         pair(store, "e", "none", "b", PLAN)
     assert "not finished" in build(store, "e", PLAN)
+
+
+def test_dev_task_data_never_becomes_a_confirmatory_result(setup):
+    start, store, _ = setup
+    start()
+    row = store.db.execute("SELECT provenance FROM experiments WHERE name='e'").fetchone()
+    provenance = {**json.loads(row[0]), "tasks_file": "experiments\\tasks\\dev.json"}
+    store.db.execute("UPDATE experiments SET provenance=? WHERE name='e'",
+                     (json.dumps(provenance),))
+    data = export(store, "e", PLAN)
+    assert data["evidence_scope"] == "development"
+    assert data["agents"] and data["effects"] == {}
+    page = build(store, "e", PLAN)
+    assert "Development data only" in page
+    assert "Answer: better" not in page and "Effect on the resolve rate" not in page
+    text = verdict_text(store, "e", "none", "b", PLAN)
+    assert "Development data only" in text and "CANNOT TELL" not in text
 
 
 def test_factorial_analysis_reads_cells_from_configs(setup):
