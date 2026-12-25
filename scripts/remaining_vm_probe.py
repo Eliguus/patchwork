@@ -42,16 +42,44 @@ def queue() -> list[tuple]:
                           "ORDER BY position", (EXPERIMENT,)).fetchall()
 
 
-def ready() -> dict[str, dict]:
+def check_queue(rows: list[tuple], resume: bool) -> None:
+    """Allow only a completed prefix followed by the original pending suffix."""
+    if rows[:1] != [(71, "nolar__kopf-1225", "none", "done")]:
+        raise RuntimeError("the original baseline must already be complete")
+    if [r[:3] for r in rows[1:]] != EXPECTED:
+        raise RuntimeError("remaining queue differs from the approved five runs")
+    pending = False
+    for row in rows[1:]:
+        pending |= row[3] == "pending"
+        if row[3] not in {"pending", "done"} or (pending and row[3] == "done"):
+            raise RuntimeError("expected a completed prefix and a pending suffix")
+        if not resume and row[3] != "pending":
+            raise RuntimeError("use --resume to continue after inspecting the saved state")
+
+
+def remaining_seconds(record: dict, now: datetime) -> float:
+    """A restart cannot reset the original six-hour deadline."""
+    return (datetime.fromisoformat(record["deadline_at"]) - now).total_seconds()
+
+
+def release_image(image: str, pinned: str, execute) -> None:
+    """Removing the final tag may already delete its digest reference as well."""
+    for reference in (image, pinned):
+        inspected = subprocess.run(["docker", "image", "inspect", reference],
+                                   capture_output=True, text=True, timeout=30)
+        if inspected.returncode:
+            if "no such image" in inspected.stderr.lower():
+                continue
+            raise RuntimeError(f"image inspection failed: {inspected.stderr[-300:]}")
+        execute(["docker", "image", "rm", reference], "image-cleanup")
+
+
+def ready(resume: bool = False) -> dict[str, dict]:
     """Refuse altered or already-started queues and unapproved configurations."""
     from patchwork.config import load_experiment
     from patchwork.model import LlamaServer
 
-    rows = queue()
-    if rows[:1] != [(71, "nolar__kopf-1225", "none", "done")]:
-        raise RuntimeError("the original baseline must already be complete")
-    if rows[1:] != [(*row, "pending") for row in EXPECTED]:
-        raise RuntimeError("remaining queue differs from the approved five pending runs")
+    check_queue(queue(), resume)
     exp = load_experiment(ROOT / CONFIG)
     if exp.name != EXPERIMENT or exp.repeats != 1 or len(exp.agents) != 2:
         raise RuntimeError("experiment design changed")
@@ -76,22 +104,39 @@ def main() -> None:
     """Validate and run the approved repository groups in their frozen queue order."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="preflight only; no evaluation")
+    parser.add_argument("--resume", action="store_true", help="retain deadline and finished runs")
     args = parser.parse_args()
-    if STATE.exists():
-        raise RuntimeError("a batch record exists; inspect it before any continuation")
-    images = ready()
+    if STATE.exists() != args.resume:
+        raise RuntimeError("inspect the batch record and use --resume for a continuation")
+    images = ready(args.resume)
+    now = datetime.now(UTC)
+    if args.resume:
+        record = json.loads(STATE.read_text())
+        if record["phase"] != "stopped" or remaining_seconds(record, now) <= 60:
+            raise RuntimeError("batch must be stopped with time left before its original deadline")
     if args.check:
-        print(json.dumps({"remaining": EXPECTED, "overall_cap_seconds": CAP_SECONDS,
+        print(json.dumps({"remaining": [r for r in queue() if r[3] == "pending"],
+                          "overall_cap_seconds": CAP_SECONDS,
                           "outer_disk_reserve_bytes": RESERVE}, indent=2))
         return
 
     started, wall_start = time.monotonic(), datetime.now(UTC)
-    deadline = started + CAP_SECONDS - 60  # reserve final minute for cleanup
-    record = {"started_at": wall_start.isoformat(), "phase": "preflight",
-              "deadline_at": (wall_start + timedelta(seconds=CAP_SECONDS)).isoformat(),
-              "approved_overall_seconds": CAP_SECONDS,
-              "approval": "user: do it, finish it all; approves preceding five-run proposal",
-              "expected": EXPECTED, "stages": [], "image_digests": images}
+    if args.resume:
+        STATE.with_name(STATE.stem + "-before-resume-" +
+                        wall_start.strftime("%Y%m%dT%H%M%SZ") + ".json").write_text(
+                            json.dumps(record, indent=2) + "\n")
+        record.setdefault("prior_stops", []).append({
+            key: record.pop(key) for key in ("error", "finished_at", "wall_seconds")
+            if key in record})
+        record["resumed_at"] = wall_start.isoformat()
+    else:
+        record = {"started_at": wall_start.isoformat(),
+                  "deadline_at": (wall_start + timedelta(seconds=CAP_SECONDS)).isoformat(),
+                  "approved_overall_seconds": CAP_SECONDS,
+                  "approval": "user: do it, finish it all; approves preceding five-run proposal",
+                  "expected": EXPECTED, "stages": [], "image_digests": images}
+    record["phase"] = "preflight"
+    deadline = started + remaining_seconds(record, wall_start) - 60
     save(record)
     Path(str(PREFIX) + ".pid").write_text(str(os.getpid()) + "\n")
 
@@ -106,10 +151,11 @@ def main() -> None:
     with (ROOT / "data/validation-vm-kopf.json").open() as stream:
         validation = json.load(stream)
     validation_path = ROOT / "data/validation-vm-remaining.json"
-    validation_path.write_text(json.dumps(validation, indent=2) + "\n")
+    if not validation_path.exists():
+        validation_path.write_text(json.dumps(validation, indent=2) + "\n")
 
-    with Path(str(PREFIX) + ".log").open("w", buffering=1) as log, Path(
-            str(PREFIX) + "-disk.jsonl").open("w", buffering=1) as disk:
+    with Path(str(PREFIX) + ".log").open("a", buffering=1) as log, Path(
+            str(PREFIX) + "-disk.jsonl").open("a", buffering=1) as disk:
 
         def bounded(command: list[str], phase: str) -> None:
             record.update(phase=phase, command=command)
@@ -152,7 +198,11 @@ def main() -> None:
                 save(record)
 
         try:
-            for task, count in ((EXPECTED[0][1], 1), (EXPECTED[1][1], 2), (EXPECTED[3][1], 2)):
+            groups: dict[str, int] = {}
+            for _, task, _, state in queue():
+                if state == "pending":
+                    groups[task] = groups.get(task, 0) + 1
+            for task, count in groups.items():
                 record["task"] = task
                 image = images[task]
                 pinned = image["image"].rsplit(":", 1)[0] + "@" + image["digest"]
@@ -173,7 +223,7 @@ def main() -> None:
                          "--yes", "--max-runs", str(count), "--minutes", "18.3",
                          "--hours-per-day", "6", "--disk-gb", "4.972"], "agent-and-grade")
                 # Only these exact pinned images belong to this bounded experiment.
-                bounded(["docker", "image", "rm", image["image"], pinned], "image-cleanup")
+                release_image(image["image"], pinned, bounded)
             if any(r[3] != "done" for r in queue()):
                 raise RuntimeError("batch ended without all six original rows complete")
             record["phase"] = "finished"
@@ -182,7 +232,8 @@ def main() -> None:
             raise
         finally:
             record.update(finished_at=datetime.now(UTC).isoformat(),
-                          wall_seconds=time.monotonic() - started, final_queue=queue())
+                          wall_seconds=(datetime.now(UTC) - datetime.fromisoformat(
+                              record["started_at"])).total_seconds(), final_queue=queue())
             save(record)
             observer.terminate()
             observer.wait(timeout=10)
