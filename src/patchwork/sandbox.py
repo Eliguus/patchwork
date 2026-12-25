@@ -28,8 +28,11 @@ _WRAPPER = (
     f"{{ head -c {KEEP_START_BYTES}; tail -c {KEEP_END_BYTES}; }}; "
     "exit ${PIPESTATUS[0]}"
 )
+# Some images have only /opt/conda, with base Python first in PATH. Without this the agent gets a
+# Python that has none of the project's packages.
 _ACTIVATE = (
-    "if [ -f /opt/miniconda3/bin/activate ]; then . /opt/miniconda3/bin/activate testbed; fi; "
+    "for root in /opt/miniconda3 /opt/conda; do if [ -d $root/envs/testbed ]; then "
+    ". $root/bin/activate testbed; break; fi; done; unset root; "
 )
 
 
