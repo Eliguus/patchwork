@@ -5,10 +5,13 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+
+pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="Linux VM maintenance")
 
 spec = importlib.util.spec_from_file_location(
     "docker_vm", Path(__file__).parents[1] / "scripts/docker_vm.py")
