@@ -1,8 +1,9 @@
 # Works with GNU make on Linux, macOS and Git Bash.
-PY ?= $(if $(wildcard .venv/Scripts/python.exe),.venv/Scripts/python.exe,$(if $(wildcard .venv/bin/python),.venv/bin/python,python3))
+VENV ?= $(if $(filter Windows_NT,$(OS)),.venv,.venv-linux)
+PY ?= $(if $(filter Windows_NT,$(OS)),$(if $(wildcard $(VENV)/Scripts/python.exe),$(VENV)/Scripts/python.exe,python),$(if $(wildcard $(VENV)/bin/python),$(VENV)/bin/python,python3))
 CONFIG ?= experiments/smoke.yaml
 .DEFAULT_GOAL := help
-.PHONY: help install test lint demo data smoke serve eval report
+.PHONY: help install test lint demo data smoke serve eval report hardware
 
 help:     ## Show this list
 	@echo "Patchwork: a coding agent, and a tool that tells you whether a change to an agent helped."
@@ -12,7 +13,7 @@ help:     ## Show this list
 	@echo
 	@echo "More: patchwork --help (daily use), python -m patchwork.lab --help (this project's experiments)"
 install:  ## Create .venv and install (needs Python 3.11+)
-	python3 -m venv .venv || python -m venv .venv
+	python3 -m venv $(VENV) || python -m venv $(VENV)
 	$(MAKE) _install
 _install:
 	$(PY) -m pip install -q -e ".[dev,data]"
@@ -32,3 +33,5 @@ eval:     ## Show the cost of CONFIG=...; add YES=--yes to run it
 	$(PY) -m patchwork.lab run --config $(CONFIG) $(YES)
 report:   ## Rebuild report.html from the results in runs/
 	$(PY) -m patchwork.cli report --output report.html
+hardware: ## Inspect host and workspace resource limits without installing packages
+	PYTHONPATH=src $(PY) -m patchwork.hardware

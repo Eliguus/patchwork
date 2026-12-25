@@ -7,12 +7,10 @@ from __future__ import annotations
 
 import argparse
 import csv
-import ctypes
 import hashlib
 import json
 import math
 import random
-import re
 import shutil
 import subprocess
 import sys
@@ -28,6 +26,7 @@ from .analysis import Plan, export, outcome_array
 from .config import FACTORIAL_CELLS, load_experiment
 from .failures import LABELS, compare_probes, probe_messages, probe_result, suggest
 from .grading import grade
+from .hardware import free_memory_gb, usable_cpu_threads
 from .leaks import content_leaks, history_leaks, prompt_leaks, scrub_history
 from .model import ContextOverflow, make_model
 from .runner import GIB, DockerEnvironment, run_experiment
@@ -313,6 +312,7 @@ def serve(a) -> None:
     # The server's prompt cache may take 8 GB of ordinary RAM by default. Switch it off.
     command = [str(Path(a.server).resolve()), "-m", str(weights),
                "-c", str(m.context_length * m.parallel_slots),
+               "-t", str(a.threads), "-tb", str(a.threads),
                "-np", str(m.parallel_slots), "-ngl", "99", "--cache-ram", "0", "-ctxcp", "2",
                "--host", "127.0.0.1", "--port", m.url.rsplit(":", 1)[1], "--jinja"]
     print(" ".join(command), flush=True)
@@ -330,20 +330,6 @@ def serve(a) -> None:
               flush=True)
         time.sleep(5)
     sys.exit("the model server keeps crashing")
-
-
-def free_memory_gb() -> float:
-    """Memory that programs can still claim, counting the page file on Windows."""
-    if sys.platform == "win32":
-        status = (ctypes.c_ulonglong * 8)()
-        ctypes.cast(status, ctypes.POINTER(ctypes.c_ulong))[0] = 64  # size of the structure
-        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status))
-        return status[4] / GIB
-    try:
-        text = Path("/proc/meminfo").read_text()
-        return int(re.search(r"MemAvailable:\s+(\d+)", text)[1]) * 1024 / GIB
-    except (OSError, TypeError):
-        return math.inf  # not known on this system, so never stop the server for it
 
 
 def archive(a) -> None:
@@ -429,7 +415,9 @@ def main() -> None:
     add("probe", probe, config=config, list=dict(default="experiments/tasks/main.json"),
         count=dict(type=int, default=30), seed=dict(type=int, default=20261224),
         output=dict(default="data/probe.json"))
-    add("serve", serve, config=config, server=dict(default="data/llama/bin/llama-server.exe"),
+    server_name = "llama-server.exe" if sys.platform == "win32" else "llama-server"
+    add("serve", serve, config=config, server=dict(default=f"data/llama/bin/{server_name}"),
+        threads=dict(type=int, default=usable_cpu_threads()),
         models=dict(default="data/models"), restarts=dict(type=int, default=20),
         min_free_memory=dict(type=float, default=1.0))
     add("archive", archive, output=dict(default="data/patchwork-runs.tar.gz"))

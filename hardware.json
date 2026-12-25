@@ -1,21 +1,49 @@
 {
-  "schema": 1,
-  "detected_on": "2026-12-24",
-  "os": "Windows 11 Home 10.0.26300",
-  "cpu": {"model": "13th Gen Intel Core i5-13420H", "cores": 8, "threads": 12, "arch": "x86_64"},
-  "ram_gb": {"total": 7.65, "free_at_detection": 0.46, "modules": "1 x 8 GB DDR 3200 MT/s", "slots": 2},
-  "gpu": {"model": "NVIDIA GeForce RTX 3050 6GB Laptop GPU", "vram_mib": 6144, "vram_free_mib": 6001, "driver": "610.91"},
-  "disk_gb": {"total": 476, "free": 10.2},
-  "software": {
-    "docker": {"version": "29.4.1", "daemon_running": false, "memory_limit": "not set (no .wslconfig; WSL default applies)", "data_disk_gb": 23.8},
-    "wsl": 2,
-    "git": "2.43.0.windows.1",
-    "python": "3.10.11",
-    "python_3_11_plus": null,
-    "uv": "installed",
-    "ripgrep": null,
-    "make": null,
-    "ollama": "installed"
+  "schema": 2,
+  "detected_at": "2026-12-25T07:33:41.611067+00:00",
+  "os": "Linux",
+  "os_release": "6.8.0-149-generic",
+  "architecture": "x86_64",
+  "cpu": {
+    "model": "Intel(R) Xeon(R) Gold 6342 CPU @ 2.80GHz",
+    "host_threads": 96,
+    "affinity_threads": 96,
+    "quota_cores": 7.65,
+    "effective_cores": 7.65
   },
-  "unattended_hours_per_day": {"value": 8, "source": "default from the prompt; not confirmed by the owner"}
+  "memory": {
+    "host_total_bytes": 540629356544,
+    "host_available_bytes": 385042276352,
+    "cgroup_limit_bytes": 49999998976,
+    "cgroup_remaining_bytes": 25473433600,
+    "effective_total_bytes": 49999998976,
+    "effective_available_bytes": 25473433600
+  },
+  "gpus": [
+    {
+      "model": "NVIDIA A40",
+      "total_mib": 46068,
+      "free_mib": 43484,
+      "driver": "595.112.07"
+    }
+  ],
+  "disk": {
+    "total_bytes": 107374182400,
+    "free_bytes": 43674468352
+  },
+  "software": {
+    "python": "3.12.3",
+    "git": "git version 2.43.0",
+    "ripgrep": [
+      "ripgrep 16.0.0 (rev 669cb4c755)"
+    ],
+    "docker": null,
+    "docker_server": null,
+    "llama_server_on_path": false,
+    "ollama": null
+  },
+  "unattended_hours_per_day": {
+    "value": 8,
+    "source": "unconfirmed prompt default"
+  }
 }
